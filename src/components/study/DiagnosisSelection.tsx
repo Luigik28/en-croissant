@@ -16,130 +16,39 @@ import { DateInput } from "@mantine/dates";
 import { IconAlertCircle } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { useAtom } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import useSWR from "swr";
-import { commands, type StudyGameKey, type StudyGameRef } from "@/bindings";
-import { getDatabases, type SuccessDatabaseInfo } from "@/utils/db";
 import DiagnosisDataset from "./DiagnosisDataset";
 import DiagnosisReport from "./DiagnosisReport";
 import DiagnosisRun, { formatDuration } from "./DiagnosisRun";
-import {
-  estimate,
-  gameKey,
-  loadUserGames,
-  oldestDate,
-  SPEEDS,
-  type StudyFilters,
-  type StudyUser,
-  runSettings,
-  selectGames,
-  speedCounts,
-  studySettingsAtom,
-  userDatabases,
-} from "./selection";
+import { estimate, oldestDate, SPEEDS, type StudyFilters, studySettingsAtom } from "./selection";
+import type { StudySelection } from "./useStudySelection";
 
 // Diagnosi (fork). Punto 1: scelta delle partite da analizzare con il contatore dal vivo; le
 // partite dell'utente si caricano una volta sola (solo data, cadenza e lunghezza) e filtri,
-// conteggi e stima si ricalcolano in memoria a ogni modifica. Punto 2: sotto il riepilogo,
-// l'analisi Stockfish in blocco delle partite non ancora analizzate (DiagnosisRun).
-export default function DiagnosisSelection({ user }: { user: StudyUser }) {
+// conteggi e stima si ricalcolano in memoria a ogni modifica (useStudySelection). Punto 2: sotto
+// il riepilogo, l'analisi Stockfish in blocco delle partite non ancora analizzate (DiagnosisRun).
+export default function DiagnosisSelection({ selection }: { selection: StudySelection }) {
   const { t, i18n } = useTranslation();
   const [settings, setSettings] = useAtom(studySettingsAtom);
   const filters = settings.filters;
   const setFilters = (patch: Partial<StudyFilters>) =>
     setSettings((s) => ({ ...s, filters: { ...s.filters, ...patch } }));
-
-  // Database dell'utente e sue partite. La chiave cambia con l'utente: si ricarica solo allora.
-  const { data, error, isLoading } = useSWR(["study-games", user.name], async () => {
-    const dbs = (await getDatabases()).filter(
-      (db): db is SuccessDatabaseInfo => db.type === "success",
-    );
-    const sources = userDatabases(user, dbs);
-    return { sources, games: await loadUserGames(sources) };
-  });
-
-  // Partite già analizzate con le profondità scelte (study.db) e velocità misurata.
-  const run = runSettings(settings);
-  const dbFiles = useMemo(() => data?.sources.map((s) => s.db.file) ?? [], [data]);
-  const { data: analyzed, mutate: refreshAnalyzed } = useSWR(
-    dbFiles.length > 0 ? ["study-analyzed", dbFiles.join("|"), run.fastDepth, run.deepDepth] : null,
-    async () => {
-      const res = await commands.studyAnalyzed(dbFiles, run.fastDepth, run.deepDepth);
-      if (res.status === "error") throw new Error(res.error);
-      return res.data;
-    },
-  );
-  const analyzedKeys = useMemo(
-    () => new Set((analyzed?.games ?? []).map((g) => gameKey(g.db, g.id))),
-    [analyzed],
-  );
-
-  const games = useMemo(() => data?.games ?? [], [data]);
-  const selected = useMemo(() => selectGames(games, filters), [games, filters]);
-  const counts = useMemo(() => speedCounts(games, filters), [games, filters]);
-  const toAnalyze = useMemo(
-    () => selected.filter((g) => !analyzedKeys.has(gameKey(g.db, g.id))),
-    [selected, analyzedKeys],
-  );
-  // Nome del giocatore in ogni database (per sapere quali mosse sono sue).
-  const playerOf = useMemo(
-    () => new Map((data?.sources ?? []).map((s) => [s.db.file, s.username])),
-    [data],
-  );
-  const refs: StudyGameRef[] = useMemo(
-    () =>
-      toAnalyze.map((g) => ({
-        db: g.db,
-        id: g.id,
-        player: playerOf.get(g.db) ?? "",
-        plies: g.plies,
-      })),
-    [toAnalyze, playerOf],
-  );
-
-  // Punto 3: partite analizzate ma non ancora classificate (per esempio prima che esistesse la
-  // classificazione) si classificano da sole, senza motore. Ognuna si prova una volta sola, così
-  // una partita che non si può classificare non fa ripartire il ciclo.
-  const classifiedKeys = useMemo(
-    () => new Set((analyzed?.classified ?? []).map((g) => gameKey(g.db, g.id))),
-    [analyzed],
-  );
-  const attempted = useRef(new Set<string>());
-  const [classifying, setClassifying] = useState(false);
-  useEffect(() => {
-    if (classifying) return;
-    const pending = selected.filter((g) => {
-      const key = gameKey(g.db, g.id);
-      return analyzedKeys.has(key) && !classifiedKeys.has(key) && !attempted.current.has(key);
-    });
-    if (pending.length === 0) return;
-    for (const g of pending) attempted.current.add(gameKey(g.db, g.id));
-    setClassifying(true);
-    commands
-      .studyClassify(
-        pending.map((g) => ({
-          db: g.db,
-          id: g.id,
-          player: playerOf.get(g.db) ?? "",
-          plies: g.plies,
-        })),
-      )
-      .finally(() => {
-        setClassifying(false);
-        refreshAnalyzed();
-      });
-  }, [selected, analyzedKeys, classifiedKeys, classifying, playerOf, refreshAnalyzed]);
-  const datasetGames: StudyGameKey[] = useMemo(
-    () =>
-      selected
-        .filter((g) => classifiedKeys.has(gameKey(g.db, g.id)))
-        .map((g) => ({ db: g.db, id: g.id })),
-    [selected, classifiedKeys],
-  );
-  const onFinished = useCallback(() => {
-    refreshAnalyzed();
-  }, [refreshAnalyzed]);
+  const {
+    data,
+    error,
+    isLoading,
+    analyzed,
+    games,
+    selected,
+    counts,
+    toAnalyze,
+    playerOf,
+    refs,
+    classifying,
+    datasetGames,
+    onFinished,
+    run,
+  } = selection;
 
   const { positions, seconds } = estimate(
     toAnalyze,

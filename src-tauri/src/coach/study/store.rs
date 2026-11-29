@@ -47,6 +47,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             eco TEXT,
             opening TEXT,
             book_plies INTEGER NOT NULL,
+            opening_line TEXT,
             max_win REAL NOT NULL,
             thrown INTEGER NOT NULL,
             classifier INTEGER NOT NULL,
@@ -88,9 +89,36 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             theme TEXT NOT NULL,
             direction TEXT NOT NULL,
             PRIMARY KEY (db_file, game_id, ply, theme, direction)
+        );
+        CREATE TABLE IF NOT EXISTS exercises (
+            db_file TEXT NOT NULL,
+            game_id INTEGER NOT NULL,
+            ply INTEGER NOT NULL,
+            card TEXT NOT NULL,
+            due INTEGER NOT NULL,
+            reps INTEGER NOT NULL,
+            lapses INTEGER NOT NULL,
+            last_correct INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (db_file, game_id, ply)
         );",
     )?;
+    // Colonne aggiunte dopo la prima versione: le partite vecchie si riclassificano da sole
+    // (CLASSIFIER_VERSION) e le riempiono.
+    for (column, kind) in [("opening_line", "TEXT")] {
+        let exists = conn
+            .prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = ?1")?
+            .exists([column])?;
+        if !exists {
+            conn.execute_batch(&format!("ALTER TABLE games ADD COLUMN {column} {kind}"))?;
+        }
+    }
     Ok(conn)
+}
+
+/// Connessione a study.db con le tabelle pronte (per la Lezione e l'Esercizio).
+pub fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    open(path)
 }
 
 /// Salva la classificazione di una partita, sostituendo quella precedente.
@@ -112,8 +140,9 @@ pub fn save_classification(
     let g = &c.game;
     tx.execute(
         "INSERT INTO games (db_file, game_id, player, color, result, date, speed, time_control,
-            player_elo, opponent_elo, eco, opening, book_plies, max_win, thrown, classifier)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            player_elo, opponent_elo, eco, opening, book_plies, max_win, thrown, classifier,
+            opening_line)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             db_file,
             game_id,
@@ -130,7 +159,8 @@ pub fn save_classification(
             g.book_plies,
             g.max_win,
             g.thrown,
-            CLASSIFIER_VERSION
+            CLASSIFIER_VERSION,
+            g.opening_line
         ],
     )?;
     {
@@ -206,8 +236,14 @@ pub struct DatasetSummary {
 }
 
 /// Connessione con la tabella temporanea `sel` riempita con le partite indicate.
-fn open_selection(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<Connection> {
+pub fn open_selection(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<Connection> {
     let mut conn = open(path)?;
+    fill_selection(&mut conn, keys)?;
+    Ok(conn)
+}
+
+/// Riempie (sostituendola) la tabella temporanea `sel` con le partite indicate.
+pub fn fill_selection(conn: &mut Connection, keys: &[(String, i32)]) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS sel (db_file TEXT, game_id INTEGER);
          DELETE FROM sel;",
@@ -219,8 +255,7 @@ fn open_selection(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<Conne
             stmt.execute(params![db, id])?;
         }
     }
-    tx.commit()?;
-    Ok(conn)
+    tx.commit()
 }
 
 /// Rapporto di diagnosi (punto 4) sulle partite indicate.

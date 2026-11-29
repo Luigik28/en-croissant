@@ -20,12 +20,9 @@ import {
   IconReload,
   IconSparkles,
 } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
-import type { TFunction } from "i18next";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import useSWR from "swr";
 import {
   type CoachError,
   commands,
@@ -39,8 +36,9 @@ import {
   coachErrorMessage,
   defaultAi,
 } from "@/components/panels/coach/coach";
-import { activeTabAtom, tabsAtom } from "@/state/atoms";
-import { createTab } from "@/utils/tabs";
+import { aspectStats, aspectTitle } from "./aspects";
+import { useStudyActions } from "./studyActions";
+import { dateLabel, moveLabel, pct, useStudyReport } from "./studyData";
 
 // Diagnosi, punti 4 e 5 (fork): rapporto con i punti deboli ordinati per costo (calcolati in Rust
 // dal dataset di study.db) e spiegazione dell'AI di ciascuno. Gli esempi aprono la partita sulla
@@ -48,75 +46,6 @@ import { createTab } from "@/utils/tabs";
 
 /** Punti deboli mostrati: i più costosi. */
 const MAX_WEAKNESSES = 5;
-
-function pct(n: number, d: number) {
-  return d > 0 ? Math.round((100 * n) / d) : 0;
-}
-
-/** Titolo di un aspetto. */
-export function aspectTitle(a: StudyAspect, t: TFunction): string {
-  const arg = a.arg ?? "";
-  switch (a.family) {
-    case "missed":
-    case "allowed":
-      return t(`Study.Aspect.${a.family}`, {
-        theme: t(`Study.Theme.${arg}`, { defaultValue: arg }),
-      });
-    case "phase":
-      return t("Study.Aspect.phase", { phase: t(`Study.Phase.${arg}`) });
-    case "endgame":
-      return t(`Study.Endgame.${arg}`, { defaultValue: arg });
-    case "opening":
-      return t("Study.Aspect.opening", { name: arg });
-    default:
-      return t(`Study.Aspect.${a.family}`);
-  }
-}
-
-/** Numeri principali di un aspetto, in una riga. */
-function aspectStats(a: StudyAspect, t: TFunction): string {
-  switch (a.family) {
-    case "missed":
-      return t("Study.Stats.missed", {
-        occ: a.occasions,
-        err: a.errors,
-        pct: pct(a.errors, a.occasions),
-      });
-    case "allowed":
-      return t("Study.Stats.allowed", {
-        err: a.errors,
-        every: Math.round(a.occasions / Math.max(1, a.errors)),
-      });
-    case "unpunished":
-      return t("Study.Stats.unpunished", {
-        occ: a.occasions,
-        err: a.errors,
-        pct: pct(a.errors, a.occasions),
-      });
-    default: {
-      let s = t("Study.Stats.situational", {
-        occ: a.occasions,
-        err: a.errors,
-        pct: pct(a.errors, a.occasions),
-      });
-      if (a.baseline != null) {
-        s += t("Study.Stats.baseline", { pct: Math.round(a.baseline * 100) });
-      }
-      return s;
-    }
-  }
-}
-
-function moveLabel(ply: number, san: string) {
-  const n = Math.ceil(ply / 2);
-  return ply % 2 === 1 ? `${n}. ${san}` : `${n}... ${san}`;
-}
-
-function dateLabel(date: string | null) {
-  if (!date) return "";
-  const [y, m, d] = date.split(".");
-  return `${d}/${m}/${y}`;
-}
 
 export default function DiagnosisReport({
   games,
@@ -128,24 +57,13 @@ export default function DiagnosisReport({
   playerOf: Map<string, string>;
 }) {
   const { t } = useTranslation();
-  const signature = games.map((g) => `${g.db}#${g.id}`).join("|");
-  const {
-    data: report,
-    isLoading,
-    mutate,
-  } = useSWR(games.length > 0 ? ["study-report", signature] : null, async () => {
-    const res = await commands.studyReport(games);
-    if (res.status === "error") throw new Error(res.error);
-    return res.data;
-  });
+  const { data: report, isLoading, mutate } = useStudyReport(games);
   const config = useAtomValue(coachConfigAtom);
   const ai = defaultAi(config);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showAll, setShowAll] = useState(false);
-  const setTabs = useSetAtom(tabsAtom);
-  const setActiveTab = useSetAtom(activeTabAtom);
-  const navigate = useNavigate();
+  const { openGame } = useStudyActions(playerOf);
 
   if (games.length === 0) return null;
   if (isLoading || !report) {
@@ -186,28 +104,8 @@ export default function DiagnosisReport({
   }
 
   // Apre la partita dell'esempio in una nuova scheda, sulla mossa sbagliata.
-  async function openExample(e: StudyExample) {
-    const player = playerOf.get(e.db) ?? "";
-    const res = await commands.getGames(e.db, {
-      player1: player,
-      sides: "Any",
-      start_date: e.date,
-      end_date: e.date,
-      options: { skipCount: true, page: 1, pageSize: 10000, sort: "id", direction: "asc" },
-    });
-    if (res.status === "error") return;
-    const game = res.data.data.find((g) => g.id === e.gameId);
-    if (!game) return;
-    await createTab({
-      tab: { name: `${game.white} - ${game.black}`, type: "analysis" },
-      setTabs,
-      setActiveTab,
-      pgn: game.moves,
-      headers: game,
-      gameOrigin: { kind: "database", database: e.db, gameId: game.id },
-      position: Array(e.ply).fill(0),
-    });
-    navigate({ to: "/" });
+  function openExample(e: StudyExample) {
+    return openGame({ db: e.db, gameId: e.gameId, ply: e.ply, date: e.date });
   }
 
   return (

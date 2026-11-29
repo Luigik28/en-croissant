@@ -39,6 +39,11 @@ impl Worker {
         Ok(Self { engine })
     }
 
+    /// Chiude il processo del motore.
+    pub async fn quit(mut self) {
+        let _ = self.engine.quit().await;
+    }
+
     /// Analizza `pos` fino a `depth`. Restituisce le linee complete della profondità più alta
     /// raggiunta (una o due, secondo le mosse legali).
     pub async fn analyze(&mut self, pos: &Chess, depth: u32) -> Result<Vec<BestMoves>, String> {

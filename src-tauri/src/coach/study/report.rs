@@ -74,6 +74,12 @@ pub struct StudyAspect {
     /// Spiegazione dell'AI già generata per questi dati (punto 5), se c'è.
     #[serde(default)]
     pub explanation: Option<String>,
+    /// Lezione: testo della base di conoscenza sull'argomento, se c'è.
+    #[serde(default)]
+    pub knowledge: Option<String>,
+    /// Lezione dell'AI già generata per questi dati, se c'è.
+    #[serde(default)]
+    pub lesson: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Type)]
@@ -217,6 +223,8 @@ pub fn build(conn: &Connection) -> rusqlite::Result<StudyReport> {
             examples,
             thrown_games: None,
             explanation: None,
+            knowledge: None,
+            lesson: None,
         });
     };
     let themed = format!("{BASE}{THEMES}");
@@ -426,6 +434,7 @@ mod tests {
                     eco: Some("C50".into()),
                     opening: Some("Italian Game: Giuoco Piano".into()),
                     book_plies: 6,
+                    opening_line: String::new(),
                     max_win: 60.0,
                     thrown: false,
                 },

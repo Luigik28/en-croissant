@@ -11,12 +11,19 @@
 mod classify;
 mod clocks;
 mod engine;
+mod exercises;
 mod explain;
 mod games;
+mod knowledge;
+mod lesson;
 mod moments;
 mod report;
 mod store;
+mod structure;
+mod teach;
 mod themes;
+mod theory;
+mod verify;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -636,14 +643,26 @@ pub async fn study_report(
     app: tauri::AppHandle,
 ) -> Result<report::StudyReport, String> {
     let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let archive = cache::db_path(&app);
     let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
     tauri::async_runtime::spawn_blocking(move || {
         let mut report = store::report(&path, &keys).map_err(|e| e.to_string())?;
         let n = report.overview.games;
+        let conn = store::connect(&path).ok();
         for a in report.aspects.iter_mut().filter(|a| a.weakness) {
             a.explanation = store::explanation(&path, &a.key, &explain::signature(a, n))
                 .ok()
                 .flatten();
+            // Lezione (fase 2): base di conoscenza e lezione dell'AI già generata.
+            a.knowledge = teach::aspect_knowledge(a).map(|k| k.text.to_string());
+            if let Some(conn) = &conn {
+                let lines = example_lines(conn, archive.as_deref(), &a.examples);
+                let prompt = teach::aspect_prompt(a, n, &lines);
+                a.lesson =
+                    store::explanation(&path, &lesson_key(&a.key), &teach::signature(&prompt))
+                        .ok()
+                        .flatten();
+            }
         }
         Ok(report)
     })
@@ -700,6 +719,414 @@ pub async fn study_explain(
         text,
         model: settings.model,
         elapsed_ms,
+    })
+}
+
+/// Chiave delle lezioni in `explanations`, separata da quella delle spiegazioni della Diagnosi.
+fn lesson_key(key: &str) -> String {
+    format!("lesson:{key}")
+}
+
+/// Linea migliore dell'archivio per ogni esempio (dalla posizione prima della mossa sbagliata).
+fn example_lines(
+    conn: &rusqlite::Connection,
+    archive: Option<&Path>,
+    examples: &[report::StudyExample],
+) -> Vec<Option<Vec<String>>> {
+    let Some(archive) = archive else {
+        return vec![None; examples.len()];
+    };
+    let fens: Vec<String> = examples
+        .iter()
+        .map(|e| {
+            conn.query_row(
+                "SELECT fen FROM moves WHERE db_file = ?1 AND game_id = ?2 AND ply = ?3",
+                rusqlite::params![e.db, e.game_id, e.ply],
+                |r| r.get(0),
+            )
+            .unwrap_or_default()
+        })
+        .collect();
+    match cache::load(archive, &fens) {
+        Ok(lines) => lines
+            .into_iter()
+            .map(|l| {
+                l.map(|(json, _)| exercises::best_line(&json, 6))
+                    .filter(|line| !line.is_empty())
+            })
+            .collect(),
+        Err(_) => vec![None; examples.len()],
+    }
+}
+
+/// Lezione (fase 2) sulle partite indicate: gruppi per struttura, squilibrio e finale, aperture
+/// per colore, con le lezioni dell'AI già generate per gli stessi dati. `notes_dir` è la
+/// cartella delle note personali (file .md o .txt), se c'è.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_lesson(
+    games: Vec<StudyGameKey>,
+    notes_dir: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<lesson::StudyLesson, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let archive = cache::db_path(&app);
+    let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.exists() || keys.is_empty() {
+            return Ok(lesson::StudyLesson::default());
+        }
+        let conn = store::open_selection(&path, &keys).map_err(|e| e.to_string())?;
+        let notes = notes_dir.map(PathBuf::from);
+        if let Some(dir) = &notes {
+            // Cartella delle note personali, pronta perché l'utente ci scriva.
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                warn!("Lezione: cartella delle note non creata: {e}");
+            }
+        }
+        let mut l = lesson::build(&conn, notes.as_deref()).map_err(|e| e.to_string())?;
+        let (n, score, avg_exit) = (l.games, l.score, l.avg_exit_move);
+        for g in l.groups.iter_mut() {
+            let lines = example_lines(&conn, archive.as_deref(), &g.examples);
+            let prompt = teach::group_prompt(g, n, score, &lines);
+            g.explanation =
+                store::explanation(&path, &lesson_key(&g.key), &teach::signature(&prompt))
+                    .ok()
+                    .flatten();
+        }
+        for o in l.openings.iter_mut() {
+            let prompt = teach::opening_prompt(o, n, score, avg_exit);
+            o.explanation =
+                store::explanation(&path, &lesson_key(&o.key), &teach::signature(&prompt))
+                    .ok()
+                    .flatten();
+        }
+        Ok(l)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Chiede la lezione all'AI e la salva in study.db con la firma del prompt.
+async fn ask_lesson(
+    key: &str,
+    prompt: crate::coach::prompt::Prompt,
+    settings: crate::coach::types::CoachSettings,
+    app: &tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let start = Instant::now();
+    let text = crate::coach::llm::chat(&settings, &prompt.system, &prompt.user)
+        .await
+        .inspect_err(|e| {
+            crate::coach::log_failure(
+                "lezione del piano di studi",
+                &settings.url,
+                &settings.model,
+                e,
+            )
+        })?;
+    let elapsed_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+    if let Some(path) = store::db_path(app) {
+        if let Err(e) = store::save_explanation(
+            &path,
+            &lesson_key(key),
+            &teach::signature(&prompt),
+            &settings.model,
+            &text,
+        ) {
+            warn!("Lezione: testo non salvato: {e}");
+        }
+    }
+    info!(
+        "Lezione: {key} spiegata con {} in {} ms",
+        settings.model, elapsed_ms
+    );
+    Ok(StudyExplanation {
+        text,
+        model: settings.model,
+        elapsed_ms,
+    })
+}
+
+/// Linee migliori degli esempi, aprendo study.db (per i comandi delle lezioni).
+fn lines_for(
+    app: &tauri::AppHandle,
+    examples: &[report::StudyExample],
+) -> Vec<Option<Vec<String>>> {
+    let archive = cache::db_path(app);
+    match store::db_path(app).map(|p| store::connect(&p)) {
+        Some(Ok(conn)) => example_lines(&conn, archive.as_deref(), examples),
+        _ => vec![None; examples.len()],
+    }
+}
+
+/// Lezione dell'AI su un punto debole della Diagnosi.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_lesson_aspect(
+    aspect: report::StudyAspect,
+    games: u32,
+    settings: crate::coach::types::CoachSettings,
+    app: tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let lines = lines_for(&app, &aspect.examples);
+    let prompt = teach::aspect_prompt(&aspect, games, &lines);
+    ask_lesson(&aspect.key, prompt, settings, &app).await
+}
+
+/// Lezione dell'AI su una struttura, uno squilibrio o un tipo di finale.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_lesson_group(
+    group: lesson::LessonGroup,
+    games: u32,
+    score: f64,
+    settings: crate::coach::types::CoachSettings,
+    app: tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let lines = lines_for(&app, &group.examples);
+    let prompt = teach::group_prompt(&group, games, score, &lines);
+    ask_lesson(&group.key, prompt, settings, &app).await
+}
+
+/// Lezione dell'AI su un'apertura del repertorio.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_lesson_opening(
+    opening: lesson::OpeningLesson,
+    games: u32,
+    score: f64,
+    avg_exit: f64,
+    settings: crate::coach::types::CoachSettings,
+    app: tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let prompt = teach::opening_prompt(&opening, games, score, avg_exit);
+    ask_lesson(&opening.key, prompt, settings, &app).await
+}
+
+/// Verifica (fase 4) sulle partite indicate: periodi prima e dopo `from` ("YYYY.MM.DD", oppure
+/// la metà delle partite), punti deboli a confronto, andamento a blocchi ed esercizi fatti, con il
+/// commento dell'AI già generato per gli stessi dati.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_verify(
+    games: Vec<StudyGameKey>,
+    from: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<verify::StudyVerify, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.exists() || keys.is_empty() {
+            return Ok(verify::StudyVerify::default());
+        }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut conn = store::connect(&path).map_err(|e| e.to_string())?;
+        let mut v =
+            verify::build(&mut conn, &keys, from.as_deref(), now_ms).map_err(|e| e.to_string())?;
+        let prompt = teach::verify_prompt(&v);
+        v.explanation = store::explanation(&path, VERIFY_KEY, &teach::signature(&prompt))
+            .ok()
+            .flatten();
+        Ok(v)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Chiave del commento sui progressi in `explanations`.
+const VERIFY_KEY: &str = "verify";
+
+/// Commento dell'AI sui progressi (Verifica), salvato in study.db.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_verify_explain(
+    verify: verify::StudyVerify,
+    settings: crate::coach::types::CoachSettings,
+    app: tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let prompt = teach::verify_prompt(&verify);
+    let start = Instant::now();
+    let text = crate::coach::llm::chat(&settings, &prompt.system, &prompt.user)
+        .await
+        .inspect_err(|e| {
+            crate::coach::log_failure("verifica dei progressi", &settings.url, &settings.model, e)
+        })?;
+    let elapsed_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+    if let Some(path) = store::db_path(&app) {
+        if let Err(e) = store::save_explanation(
+            &path,
+            VERIFY_KEY,
+            &teach::signature(&prompt),
+            &settings.model,
+            &text,
+        ) {
+            warn!("Verifica: commento non salvato: {e}");
+        }
+    }
+    info!(
+        "Verifica: commento con {} in {} ms",
+        settings.model, elapsed_ms
+    );
+    Ok(StudyExplanation {
+        text,
+        model: settings.model,
+        elapsed_ms,
+    })
+}
+
+/// Repertorio di teoria da un punto di uscita: movetext PGN con varianti (per la modalità
+/// pratica) e linea principale fino alla fine della teoria (per lo sparring).
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyTheory {
+    pub movetext: String,
+    pub main_line: Vec<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn study_theory(line: Vec<String>, color: String, plies: u32) -> Option<StudyTheory> {
+    let me = if color == "w" {
+        shakmaty::Color::White
+    } else {
+        shakmaty::Color::Black
+    };
+    let movetext = theory::repertoire_movetext(&line, me, plies as usize, 2)?;
+    let exit = theory::replay(&line)?;
+    let mut main_line = line;
+    main_line.extend(theory::main_line(&exit, plies as usize));
+    Some(StudyTheory {
+        movetext,
+        main_line,
+    })
+}
+
+/// Esercizi (fase 3) delle partite indicate, con lo stato della ripetizione dilazionata.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_exercises(
+    games: Vec<StudyGameKey>,
+    app: tauri::AppHandle,
+) -> Result<Vec<exercises::StudyExercise>, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let archive = cache::db_path(&app);
+    let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.exists() || keys.is_empty() {
+            return Ok(vec![]);
+        }
+        let conn = store::open_selection(&path, &keys).map_err(|e| e.to_string())?;
+        exercises::list(&conn, archive.as_deref()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Salva lo stato FSRS di un esercizio dopo un tentativo.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_exercise_review(
+    db: String,
+    game_id: i32,
+    ply: u32,
+    card: String,
+    due: f64,
+    correct: bool,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = store::connect(&path).map_err(|e| e.to_string())?;
+        exercises::save_review(&conn, &db, game_id, ply, &card, due, correct)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Giudizio di Stockfish su una mossa dell'esercizio.
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyMoveCheck {
+    pub san: String,
+    pub best_san: String,
+    /// Linea migliore (SAN) dalla posizione dell'esercizio.
+    pub best_line: Vec<String>,
+    /// Probabilità di vittoria persa rispetto alla mossa migliore (0-100).
+    pub loss: f64,
+    /// Categoria della mossa, con le soglie dell'app.
+    pub category: String,
+}
+
+/// Valutazione dal punto di vista del Bianco dopo la mossa, se la partita è finita.
+fn final_cp(pos: &shakmaty::Chess, mover: shakmaty::Color) -> Option<i32> {
+    if pos.is_checkmate() {
+        Some(if mover == shakmaty::Color::White {
+            1000
+        } else {
+            -1000
+        })
+    } else if pos.is_game_over() {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// Analizza la posizione dell'esercizio e quella dopo la mossa del giocatore alla stessa
+/// profondità, con un processo Stockfish avviato apposta (1 thread, 64 MB).
+#[tauri::command]
+#[specta::specta]
+pub async fn study_check_move(
+    engine: String,
+    fen: String,
+    uci: String,
+    depth: u32,
+) -> Result<StudyMoveCheck, String> {
+    let pos = theory::parse_fen(&fen).ok_or("posizione non valida")?;
+    let m = crate::coach::facts::parse_move(&pos, &uci)?;
+    let san = crate::coach::facts::san(&pos, m);
+    let mover = pos.turn();
+    let mut worker = Worker::start(PathBuf::from(engine), HASH_MB).await?;
+    let before =
+        serde_json::to_value(worker.analyze(&pos, depth).await?).map_err(|e| e.to_string())?;
+    let best = eval_of(&before).ok_or("nessuna valutazione dal motore")?;
+    let mut after = pos.clone();
+    after.play_unchecked(m);
+    let after_cp = match final_cp(&after, mover) {
+        Some(cp) => cp,
+        None => {
+            let lines = serde_json::to_value(worker.analyze(&after, depth).await?)
+                .map_err(|e| e.to_string())?;
+            eval_of(&lines)
+                .ok_or("nessuna valutazione dal motore")?
+                .best
+        }
+    };
+    worker.quit().await;
+    let best_line: Vec<String> = before[0]["sanMoves"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .take(8)
+                .collect()
+        })
+        .unwrap_or_default();
+    let best_uci = before[0]["uciMoves"][0].as_str().unwrap_or("");
+    let loss =
+        (moments::win_chance(best.best, mover) - moments::win_chance(after_cp, mover)).max(0.0);
+    let is_best = best_uci == uci;
+    Ok(StudyMoveCheck {
+        best_san: best_line.first().cloned().unwrap_or_default(),
+        category: classify::category(loss, is_best).to_string(),
+        san,
+        best_line,
+        loss,
     })
 }
 
@@ -824,6 +1251,152 @@ mod tests {
                         text.split_whitespace().count()
                     ),
                     Err(e) => eprintln!("\n=== {}: errore {e:?}", w.key),
+                }
+            }
+        }
+
+        // Lezione (fase 2) sulle stesse partite, ed esercizi (fase 3).
+        let t = Instant::now();
+        let conn = store::open_selection(&settings.study, &keys).unwrap();
+        let l = lesson::build(&conn, None).unwrap();
+        eprintln!(
+            "\nlezione in {} ms: {} partite, {:.0}% dei punti, uscita media alla mossa {:.1}, Elo {:?}",
+            t.elapsed().as_millis(),
+            l.games,
+            l.score,
+            l.avg_exit_move,
+            l.player_elo
+        );
+        for g in l.groups.iter().take(15) {
+            eprintln!(
+                "{} {:<34} partite {:>3} punti {:>3.0}% mosse {:>5} errori {:>4} costo {:>6.0}",
+                if g.weak { "*" } else { " " },
+                g.key,
+                g.games,
+                g.score,
+                g.moves,
+                g.errors,
+                g.cost
+            );
+        }
+        for o in l.openings.iter().take(12) {
+            eprintln!(
+                "{} {:<40} partite {:>3} punti {:>3.0}% uscita {:.1} {:?} {:?}",
+                if o.weak { "*" } else { " " },
+                o.key,
+                o.games,
+                o.score,
+                o.avg_exit_move,
+                o.reasons,
+                o.structure
+            );
+            for e in &o.exits {
+                eprintln!(
+                    "     dopo {} ({} partite, utente {}): giocate {:?} teoria {:?}",
+                    e.line.join(" "),
+                    e.games,
+                    e.by_user,
+                    e.played.iter().map(|p| &p.san).collect::<Vec<_>>(),
+                    e.theory.iter().map(|t| &t.san).collect::<Vec<_>>()
+                );
+            }
+        }
+        let t = Instant::now();
+        let mut vconn = store::connect(&settings.study).unwrap();
+        let v = verify::build(&mut vconn, &keys, None, 0).unwrap();
+        eprintln!(
+            "\nverifica in {} ms: riferimento {:?}, prima {} partite, dopo {} partite, {} blocchi",
+            t.elapsed().as_millis(),
+            v.reference,
+            v.before.overview.games,
+            v.after.overview.games,
+            v.blocks.len()
+        );
+        for a in &v.aspects {
+            eprintln!(
+                "  {:<28} {:>4}/{:<5} → {:>4}/{:<5} {}",
+                a.key,
+                a.before.errors,
+                a.before.occasions,
+                a.after.errors,
+                a.after.occasions,
+                a.verdict
+            );
+        }
+        eprintln!(
+            "\n--- prompt della verifica ---\n{}",
+            teach::verify_prompt(&v).user
+        );
+        let ex = exercises::list(&conn, Some(&settings.archive)).unwrap();
+        eprintln!(
+            "esercizi: {} (con linea migliore: {})",
+            ex.len(),
+            ex.iter().filter(|e| !e.best_line.is_empty()).count()
+        );
+        if let Some(g) = l.groups.first() {
+            let lines = example_lines(&conn, Some(&settings.archive), &g.examples);
+            let p = teach::group_prompt(g, l.games, l.score, &lines);
+            eprintln!("\n--- prompt del primo gruppo ---\n{}", p.user);
+        }
+        if let Some(o) = l.openings.iter().find(|o| o.weak).or(l.openings.first()) {
+            let p = teach::opening_prompt(o, l.games, l.score, l.avg_exit_move);
+            eprintln!("\n--- prompt della prima apertura ---\n{}", p.user);
+            if let Some(e) = o.exits.iter().find(|e| e.by_user) {
+                let me = if o.color == "w" {
+                    shakmaty::Color::White
+                } else {
+                    shakmaty::Color::Black
+                };
+                eprintln!(
+                    "\n--- repertoire ---\n{:?}",
+                    theory::repertoire_movetext(&e.line, me, 10, 2)
+                );
+            }
+        }
+        if let (Ok(url), Ok(model)) = (
+            std::env::var("STUDY_LLM_URL"),
+            std::env::var("STUDY_LLM_MODEL"),
+        ) {
+            let settings_llm = crate::coach::types::CoachSettings {
+                url,
+                model,
+                temperature: 0.3,
+                max_tokens: 500,
+                api_key: None,
+                reasoning_effort: Some("none".into()),
+                share_player_names: false,
+            };
+            let mut prompts = Vec::new();
+            if let Some(g) = l.groups.first() {
+                let lines = example_lines(&conn, Some(&settings.archive), &g.examples);
+                prompts.push((
+                    g.key.clone(),
+                    teach::group_prompt(g, l.games, l.score, &lines),
+                ));
+            }
+            if let Some(o) = l.openings.iter().find(|o| o.weak).or(l.openings.first()) {
+                prompts.push((
+                    o.key.clone(),
+                    teach::opening_prompt(o, l.games, l.score, l.avg_exit_move),
+                ));
+            }
+            prompts.push(("verify".to_string(), teach::verify_prompt(&v)));
+            if let Some(w) = r.aspects.iter().find(|a| a.weakness) {
+                let lines = example_lines(&conn, Some(&settings.archive), &w.examples);
+                prompts.push((
+                    w.key.clone(),
+                    teach::aspect_prompt(w, r.overview.games, &lines),
+                ));
+            }
+            for (key, p) in prompts {
+                let t = Instant::now();
+                match crate::coach::llm::chat(&settings_llm, &p.system, &p.user).await {
+                    Ok(text) => eprintln!(
+                        "\n=== lezione {key} ({:.1} s, {} parole)\n{text}",
+                        t.elapsed().as_secs_f32(),
+                        text.split_whitespace().count()
+                    ),
+                    Err(e) => eprintln!("\n=== lezione {key}: errore {e:?}"),
                 }
             }
         }

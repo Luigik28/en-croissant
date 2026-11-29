@@ -82,7 +82,15 @@ export type RunSettings = {
 
 export const DEFAULT_RUN: RunSettings = { engine: "", workers: 4, fastDepth: 10, deepDepth: 18 };
 
-export type StudySettings = { user: string; filters: StudyFilters; run?: RunSettings };
+export type StudySettings = {
+    user: string;
+    filters: StudyFilters;
+    run?: RunSettings;
+    /** Passo del piano di studi aperto: 0 Diagnosi, 1 Lezione, 2 Esercizio, 3 Verifica. */
+    step?: number;
+    /** Verifica: inizio dell'allenamento ("YYYY.MM.DD"); assente = metà delle partite. */
+    verifyFrom?: string | null;
+};
 
 export const studySettingsAtom = atomWithStorage<StudySettings>("study-settings", {
     user: "",

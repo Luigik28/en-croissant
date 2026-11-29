@@ -45,7 +45,7 @@ fn endgame_it(key: &str) -> &str {
     }
 }
 
-fn phase_it(key: &str) -> &str {
+pub(super) fn phase_it(key: &str) -> &str {
     match key {
         "opening" => "apertura",
         "endgame" => "finale",
@@ -55,8 +55,13 @@ fn phase_it(key: &str) -> &str {
 
 /// Titolo dell'aspetto, in italiano (per il prompt).
 pub fn title(a: &StudyAspect) -> String {
-    let arg = a.arg.as_deref().unwrap_or("");
-    match a.family.as_str() {
+    title_of(&a.family, a.arg.as_deref())
+}
+
+/// Titolo di un aspetto da famiglia e argomento.
+pub fn title_of(family: &str, arg: Option<&str>) -> String {
+    let arg = arg.unwrap_or("");
+    match family {
         "missed" => format!("occasioni tattiche mancate: {}", theme_it(arg)),
         "allowed" => format!("tattiche concesse all'avversario: {}", theme_it(arg)),
         "unpunished" => "errori dell'avversario non puniti".into(),
@@ -151,12 +156,12 @@ pub fn signature(a: &StudyAspect, games: u32) -> String {
 }
 
 /// Numero con un decimale e la virgola italiana ("0,6").
-fn one_decimal(x: f64) -> String {
+pub(super) fn one_decimal(x: f64) -> String {
     format!("{x:.1}").replace('.', ",")
 }
 
 /// "6. Nf3" o "6... Nf6" dal numero di semimossa.
-fn numbered(ply: u32, san: &str) -> String {
+pub(super) fn numbered(ply: u32, san: &str) -> String {
     let n = ply.div_ceil(2);
     if ply % 2 == 1 {
         format!("{n}. {san}")
@@ -165,7 +170,7 @@ fn numbered(ply: u32, san: &str) -> String {
     }
 }
 
-fn date_it(date: &str) -> String {
+pub(super) fn date_it(date: &str) -> String {
     let parts: Vec<&str> = date.split('.').collect();
     match parts.as_slice() {
         [y, m, d] => format!("{d}/{m}/{y}"),
@@ -173,7 +178,7 @@ fn date_it(date: &str) -> String {
     }
 }
 
-fn example_line(i: usize, e: &StudyExample) -> String {
+pub(super) fn example_line(i: usize, e: &StudyExample) -> String {
     let mut s = format!("{}. ", i + 1);
     match &e.date {
         Some(d) => s.push_str(&format!("Partita del {}", date_it(d))),
@@ -208,6 +213,23 @@ fn example_line(i: usize, e: &StudyExample) -> String {
 pub fn build_prompt(a: &StudyAspect, games: u32) -> Prompt {
     let mut u = String::new();
     u.push_str(&format!("PUNTO DEBOLE: {}.\n\n", title(a)));
+    u.push_str(&facts(a, games));
+    u.push_str("ESERCIZI CONSIGLIATI (scelti dal programma)\n");
+    for t in training(a) {
+        u.push_str(&format!("- {t}\n"));
+    }
+    u.push_str(
+        "\nCOMPITO\nSpiega al tuo allievo questo punto debole seguendo la struttura indicata.",
+    );
+    Prompt {
+        system: SYSTEM_PROMPT.to_string(),
+        user: u,
+    }
+}
+
+/// Numeri ed esempi di un aspetto, in testo (anche per la Lezione).
+pub(super) fn facts(a: &StudyAspect, games: u32) -> String {
+    let mut u = String::new();
     u.push_str(&format!(
         "DATI (calcolati dal programma su {games} partite dell'allievo)\n"
     ));
@@ -270,17 +292,7 @@ pub fn build_prompt(a: &StudyAspect, games: u32) -> Prompt {
         }
         u.push('\n');
     }
-    u.push_str("ESERCIZI CONSIGLIATI (scelti dal programma)\n");
-    for t in training(a) {
-        u.push_str(&format!("- {t}\n"));
-    }
-    u.push_str(
-        "\nCOMPITO\nSpiega al tuo allievo questo punto debole seguendo la struttura indicata.",
-    );
-    Prompt {
-        system: SYSTEM_PROMPT.to_string(),
-        user: u,
-    }
+    u
 }
 
 #[cfg(test)]
@@ -312,6 +324,8 @@ mod tests {
             }],
             thrown_games: None,
             explanation: None,
+            knowledge: None,
+            lesson: None,
         }
     }
 

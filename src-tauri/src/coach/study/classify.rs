@@ -23,7 +23,11 @@ use crate::coach::book::last_book_index;
 use crate::coach::facts::{parse_line_moves, phase, san};
 
 /// Versione delle regole: se cambia, le partite si riclassificano.
-pub const CLASSIFIER_VERSION: i32 = 1;
+/// 3: prime mosse della partita, per il punto di uscita dalla teoria della Lezione.
+pub const CLASSIFIER_VERSION: i32 = 3;
+
+/// Semimosse salvate in `opening_line` (abbastanza per qualsiasi linea dell'elenco aperture).
+const OPENING_LINE_PLIES: usize = 40;
 
 const WINNING: f64 = 65.0;
 const LOSING: f64 = 35.0;
@@ -45,6 +49,8 @@ pub struct GameRow {
     pub opening: Option<String>,
     /// Semimosse da libro all'inizio della partita.
     pub book_plies: u32,
+    /// Prime mosse SAN della partita (al massimo 40 semimosse), separate da spazi.
+    pub opening_line: String,
     /// Massima probabilità di vittoria raggiunta dopo il libro (0-100).
     pub max_win: f64,
     pub thrown: bool,
@@ -230,6 +236,10 @@ pub fn classify(game: &LoadedGame, lines: &[Option<Value>], player: &str) -> Opt
         eco: opening.as_ref().map(|o| o.0.clone()),
         opening: opening.map(|o| o.1),
         book_plies: start as u32,
+        opening_line: (0..OPENING_LINE_PLIES.min(n - 1))
+            .filter_map(|k| game.moves.get(k).map(|&m| san(&game.positions[k], m)))
+            .collect::<Vec<_>>()
+            .join(" "),
         max_win,
         thrown: max_win >= THROWN && result != "win",
     };

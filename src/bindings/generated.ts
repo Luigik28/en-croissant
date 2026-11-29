@@ -117,6 +117,113 @@ async studyExplain(aspect: StudyAspect, games: number, settings: CoachSettings) 
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Lezione (fase 2) sulle partite indicate: gruppi per struttura, squilibrio e finale, aperture
+ * per colore, con le lezioni dell'AI già generate per gli stessi dati. `notes_dir` è la
+ * cartella delle note personali (file .md o .txt), se c'è.
+ */
+async studyLesson(games: StudyGameKey[], notesDir: string | null) : Promise<Result<StudyLesson, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_lesson", { games, notesDir }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Lezione dell'AI su un punto debole della Diagnosi.
+ */
+async studyLessonAspect(aspect: StudyAspect, games: number, settings: CoachSettings) : Promise<Result<StudyExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_lesson_aspect", { aspect, games, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Lezione dell'AI su una struttura, uno squilibrio o un tipo di finale.
+ */
+async studyLessonGroup(group: LessonGroup, games: number, score: number, settings: CoachSettings) : Promise<Result<StudyExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_lesson_group", { group, games, score, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Lezione dell'AI su un'apertura del repertorio.
+ */
+async studyLessonOpening(opening: OpeningLesson, games: number, score: number, avgExit: number, settings: CoachSettings) : Promise<Result<StudyExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_lesson_opening", { opening, games, score, avgExit, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async studyTheory(line: string[], color: string, plies: number) : Promise<StudyTheory | null> {
+    return await TAURI_INVOKE("study_theory", { line, color, plies });
+},
+/**
+ * Esercizi (fase 3) delle partite indicate, con lo stato della ripetizione dilazionata.
+ */
+async studyExercises(games: StudyGameKey[]) : Promise<Result<StudyExercise[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_exercises", { games }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Salva lo stato FSRS di un esercizio dopo un tentativo.
+ */
+async studyExerciseReview(db: string, gameId: number, ply: number, card: string, due: number, correct: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_exercise_review", { db, gameId, ply, card, due, correct }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Analizza la posizione dell'esercizio e quella dopo la mossa del giocatore alla stessa
+ * profondità, con un processo Stockfish avviato apposta (1 thread, 64 MB).
+ */
+async studyCheckMove(engine: string, fen: string, uci: string, depth: number) : Promise<Result<StudyMoveCheck, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_check_move", { engine, fen, uci, depth }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Verifica (fase 4) sulle partite indicate: periodi prima e dopo `from` ("YYYY.MM.DD", oppure
+ * la metà delle partite), punti deboli a confronto, andamento a blocchi ed esercizi fatti, con il
+ * commento dell'AI già generato per gli stessi dati.
+ */
+async studyVerify(games: StudyGameKey[], from: string | null) : Promise<Result<StudyVerify, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_verify", { games, from }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Commento dell'AI sui progressi (Verifica), salvato in study.db.
+ */
+async studyVerifyExplain(verify: StudyVerify, settings: CoachSettings) : Promise<Result<StudyExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_verify_explain", { verify, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -613,8 +720,14 @@ progressEvent: "progress-event"
 /** user-defined types **/
 
 export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties: boolean; referenceDb: string | null; reversed: boolean }
+export type AspectTrend = { key: string; family: string; arg: string | null; before: VerifyNumbers; after: VerifyNumbers; 
+/**
+ * "better", "worse", "same" o "few" (pochi dati).
+ */
+verdict: string; weakBefore: boolean; weakAfter: boolean }
 export type BestMoves = { nodes: number; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: number }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number }
+export type BlockAspect = { key: string; occasions: number; errors: number }
 export type ClockUpdateEvent = { gameId: string; whiteTime: bigint | null; blackTime: bigint | null }
 /**
  * Analisi archiviata di una posizione.
@@ -758,6 +871,12 @@ export type EngineLog = { type: "gui"; value: string } | { type: "engine"; value
 export type EngineOption = { name: string; value: string }
 export type EngineOptions = { fen: string; moves: string[]; extraOptions: EngineOption[] }
 export type Event = { name: string | null; games_count: number }
+export type ExitMove = { san: string; games: number; score: number; 
+/**
+ * Probabilità di vittoria persa in media con questa mossa secondo Stockfish (solo per le
+ * mosse del giocatore).
+ */
+loss: number | null }
 export type FileMetadata = { last_modified: number }
 export type GameConfig = { white: PlayerConfig; black: PlayerConfig; whiteTimeControl: TimeControl | null; blackTimeControl: TimeControl | null; initialFen: string | null; initialMoves?: string[]; openingBook: OpeningBookConfig | null }
 export type GameEndReason = "checkmate" | "timeout" | "resignation" | "abandonment"
@@ -771,9 +890,87 @@ export type GameSort = "id" | "date" | "whiteElo" | "blackElo" | "averageElo" | 
 export type GameState = { gameId: string; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
 export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: number } | { t: "Time"; c: number } | { t: "Nodes"; c: number } | { t: "Infinite" }
+export type LessonGroup = { 
+/**
+ * "structure:iqp:own", "imbalance:bishopPair:opp", "endgame:rookEndgame".
+ */
+key: string; 
+/**
+ * "structure", "imbalance" o "endgame".
+ */
+family: string; arg: string; title: string; games: number; wins: number; draws: number; losses: number; 
+/**
+ * Punti fatti in percentuale (0-100).
+ */
+score: number; 
+/**
+ * Mosse del giocatore in queste posizioni, errori (imprecisioni o peggio) e costo.
+ */
+moves: number; errors: number; cost: number; 
+/**
+ * Tasso di errore nelle altre posizioni (0-1).
+ */
+baseline: number | null; weak: boolean; examples: StudyExample[]; knowledge: string | null; note: string | null; explanation?: string | null }
 export type MoveAnalysis = { best: BestMoves[]; novelty: boolean; is_sacrifice: boolean }
 export type NormalizedGame = { id: number; fen: string; event: string; site: string; date?: string | null; time?: string | null; round?: string | null; white: string; white_elo?: number | null; black: string; black_elo?: number | null; result: Outcome; ply_count?: number | null; moves: string; time_control?: string | null; other?: Partial<{ [key in string]: string }> | null }
 export type OpeningBookConfig = { path: string; maxPly?: bigint }
+/**
+ * Un punto in cui la teoria finisce, raggiunto in più partite.
+ */
+export type OpeningExit = { 
+/**
+ * Ultima posizione da libro.
+ */
+fen: string; 
+/**
+ * Mosse SAN fino a quella posizione.
+ */
+line: string[]; games: number; 
+/**
+ * La prima mossa fuori dalla teoria era del giocatore (altrimenti dell'avversario).
+ */
+byUser: boolean; 
+/**
+ * Mosse giocate in quel punto, dalla più frequente.
+ */
+played: ExitMove[]; 
+/**
+ * Mosse di teoria in quel punto (elenco delle aperture dell'app).
+ */
+theory: TheoryChoice[]; 
+/**
+ * Partita più recente arrivata qui, per aprirla sulla scacchiera.
+ */
+exampleDb: string; exampleGame: number; exampleDate: string | null }
+export type OpeningLesson = { 
+/**
+ * "repertoire:w:Italian Game".
+ */
+key: string; 
+/**
+ * "w" o "b".
+ */
+color: string; family: string; eco: string | null; games: number; wins: number; draws: number; losses: number; score: number; 
+/**
+ * Numero medio della mossa in cui si esce dalla teoria.
+ */
+avgExitMove: number; 
+/**
+ * Partite in cui è il giocatore a uscire per primo dalla teoria.
+ */
+userExits: number; 
+/**
+ * Errori e costo nelle prime 10 mosse del giocatore dopo la teoria.
+ */
+errors: number; cost: number; 
+/**
+ * Motivi del "buco": "lowScore", "earlyExit", "costly".
+ */
+reasons: string[]; weak: boolean; 
+/**
+ * Struttura di pedoni più frequente nel mediogioco (chiave e titolo).
+ */
+structure: string | null; structureTitle: string | null; exits: OpeningExit[]; note: string | null; explanation?: string | null }
 export type OutOpening = { name: string; fen: string }
 export type Outcome = "1-0" | "0-1" | "1/2-1/2" | "*"
 export type Player = { name: string | null; elo: number | null }
@@ -846,13 +1043,54 @@ thrownGames?: number | null;
 /**
  * Spiegazione dell'AI già generata per questi dati (punto 5), se c'è.
  */
-explanation?: string | null }
+explanation?: string | null; 
+/**
+ * Lezione: testo della base di conoscenza sull'argomento, se c'è.
+ */
+knowledge?: string | null; 
+/**
+ * Lezione dell'AI già generata per questi dati, se c'è.
+ */
+lesson?: string | null }
 export type StudyCount = { key: string; count: number }
 /**
  * Conteggi del dataset per le partite indicate (riquadro di controllo della Diagnosi).
  */
 export type StudyDataset = { games: number; moves: number; errors: number; thrown: number; byCategory: StudyCount[]; byTheme: StudyThemeCount[] }
 export type StudyExample = { db: string; gameId: number; ply: number; san: string; bestSan: string | null; loss: number; date: string | null; opening: string | null; phase: string; situation: string; clock: number | null }
+export type StudyExercise = { db: string; gameId: number; ply: number; 
+/**
+ * Posizione prima della mossa sbagliata (tocca al giocatore).
+ */
+fen: string; 
+/**
+ * "w" o "b".
+ */
+color: string; 
+/**
+ * Mossa giocata in partita e mossa migliore secondo Stockfish (SAN).
+ */
+san: string; bestSan: string; 
+/**
+ * Linea migliore dall'archivio delle analisi (SAN, dalla mossa migliore).
+ */
+bestLine: string[]; loss: number; category: string; phase: string; endgame: string | null; situation: string; 
+/**
+ * L'avversario aveva appena sbagliato (errore da punire) e l'allievo era in zeitnot.
+ */
+toPunish: boolean; timeTrouble: boolean | null; 
+/**
+ * Temi tattici mancati e concessi con la mossa giocata.
+ */
+missed: string[]; allowed: string[]; date: string | null; opening: string | null; 
+/**
+ * Stato FSRS in JSON (ts-fsrs `Card`), assente se l'esercizio non è mai stato fatto.
+ */
+card: string | null; 
+/**
+ * Prossima ripetizione (millisecondi dal 1970).
+ */
+due: number | null; reps: number; lapses: number; lastCorrect: boolean | null }
 export type StudyExplanation = { text: string; model: string; elapsedMs: number }
 /**
  * Partita già analizzata (database e id).
@@ -898,6 +1136,35 @@ elapsedMs: number;
  * Tempo rimanente stimato dalla velocità misurata.
  */
 etaMs: number | null; lastError: string | null }
+export type StudyLesson = { games: number; 
+/**
+ * Punteggio medio (0-100) di tutte le partite selezionate.
+ */
+score: number; 
+/**
+ * Media di uscita dalla teoria (mossa) e costo medio a partita dopo la teoria.
+ */
+avgExitMove: number; 
+/**
+ * Elo medio del giocatore nelle partite (per la forza di Stockfish nello sparring).
+ */
+playerElo: number | null; groups: LessonGroup[]; openings: OpeningLesson[] }
+/**
+ * Giudizio di Stockfish su una mossa dell'esercizio.
+ */
+export type StudyMoveCheck = { san: string; bestSan: string; 
+/**
+ * Linea migliore (SAN) dalla posizione dell'esercizio.
+ */
+bestLine: string[]; 
+/**
+ * Probabilità di vittoria persa rispetto alla mossa migliore (0-100).
+ */
+loss: number; 
+/**
+ * Categoria della mossa, con le soglie dell'app.
+ */
+category: string }
 export type StudyOverview = { games: number; wins: number; draws: number; losses: number; thrown: number; moves: number; errors: number; cost: number }
 export type StudyReport = { overview: StudyOverview; 
 /**
@@ -914,10 +1181,38 @@ export type StudyThemeCount = { theme: string;
  * "missed", "found" o "allowed".
  */
 direction: string; count: number }
+/**
+ * Repertorio di teoria da un punto di uscita: movetext PGN con varianti (per la modalità
+ * pratica) e linea principale fino alla fine della teoria (per lo sparring).
+ */
+export type StudyTheory = { movetext: string; mainLine: string[] }
+export type StudyVerify = { 
+/**
+ * Data che divide i periodi: la prima partita del periodo "dopo".
+ */
+reference: string | null; before: VerifyPeriod; after: VerifyPeriod; aspects: AspectTrend[]; blocks: VerifyBlock[]; training: TrainingStats; 
+/**
+ * Commento dell'AI già generato per questi dati, se c'è.
+ */
+explanation?: string | null }
+export type TheoryChoice = { san: string; eco: string; name: string }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
 export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null }
 export type TournamentSort = "name" | "games_count"
+export type TrainingStats = { 
+/**
+ * Esercizi disponibili nelle partite e quelli fatti almeno una volta.
+ */
+exercises: number; practiced: number; 
+/**
+ * Tentativi in tutto, sbagliati, e esercizi giusti all'ultimo tentativo.
+ */
+reviews: number; lapses: number; lastCorrect: number; 
+/**
+ * Esercizi la cui prossima ripetizione è nel futuro.
+ */
+learned: number }
 /**
  * Represents a UCI option definition.
  */
@@ -990,6 +1285,24 @@ name: string;
  * The default value of this string option.
  */
 default: string | null } }
+/**
+ * Un blocco di partite consecutive, per il grafico dell'andamento.
+ */
+export type VerifyBlock = { from: string | null; to: string | null; overview: StudyOverview; aspects: BlockAspect[] }
+export type VerifyNumbers = { occasions: number; errors: number; 
+/**
+ * Probabilità di vittoria persa in totale (punti).
+ */
+cost: number; 
+/**
+ * Partite del periodo (per il costo a partita).
+ */
+games: number }
+export type VerifyPeriod = { 
+/**
+ * Data della prima e dell'ultima partita ("YYYY.MM.DD").
+ */
+from: string | null; to: string | null; overview: StudyOverview }
 
 /** tauri-specta globals **/
 

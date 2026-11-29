@@ -105,6 +105,14 @@ pub fn book_opening(setup: &Setup) -> Option<(String, String)> {
         .map(|o| (o._eco.clone(), o.name.clone()))
 }
 
+/// Fork (piano di studi): tutte le linee dell'elenco come (ECO, nome, PGN), per l'albero della teoria.
+pub fn book_lines() -> Vec<(String, String, String)> {
+    OPENINGS
+        .iter()
+        .filter_map(|o| Some((o._eco.clone(), o.name.clone(), o.pgn.clone()?)))
+        .collect()
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn search_opening_name(query: String) -> Result<Vec<OutOpening>, Error> {

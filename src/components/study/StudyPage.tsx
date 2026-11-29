@@ -24,12 +24,17 @@ import { useAtom, useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import { sessionsAtom } from "@/state/atoms";
 import DiagnosisSelection from "./DiagnosisSelection";
+import ExercisePanel from "./ExercisePanel";
+import LessonPanel from "./LessonPanel";
+import VerifyPanel from "./VerifyPanel";
 import { studySettingsAtom, studyUsers } from "./selection";
+import { useStudySelection } from "./useStudySelection";
 
 // Pagina "Piano di studi" (fork), nella barra a sinistra sotto "Scacchiera".
 // Si sceglie l'utente (tra quelli della sezione Utente), poi si segue il ciclo di allenamento
-// Diagnosi → Lezione → Esercizio → Verifica. Per ora c'è la Diagnosi, punto 1: la selezione
-// delle partite da analizzare.
+// Diagnosi → Lezione → Esercizio → Verifica: i passi si scelgono dalla barra in alto (il passo
+// resta salvato). Diagnosi, Lezione ed Esercizio usano le partite selezionate nella Diagnosi e già
+// analizzate; la Verifica tutte le partite analizzate (useStudySelection).
 const STEPS = [
   { key: "Diagnosis", icon: IconStethoscope },
   { key: "Lesson", icon: IconSchool },
@@ -44,6 +49,9 @@ export default function StudyPage() {
   const users = studyUsers(sessions);
   // Utente salvato se esiste ancora, altrimenti il primo.
   const user = users.find((u) => u.name === settings.user) ?? users[0];
+  const selection = useStudySelection(user, settings);
+  const step = settings.step ?? 0;
+  const setStep = (i: number) => setSettings((s) => ({ ...s, step: i }));
 
   return (
     <Stack h="100%">
@@ -64,21 +72,33 @@ export default function StudyPage() {
       <ScrollArea flex={1} px="md" pb="md">
         <Stack>
           <Paper withBorder style={{ borderWidth: 2 }} p="md">
-            <Stepper active={0} size="sm" allowNextStepsSelect={false}>
+            <Stepper active={step} onStepClick={setStep} size="sm">
               {STEPS.map(({ key, icon: Icon }, i) => (
                 <Stepper.Step
                   key={key}
                   icon={<Icon size="1.1rem" />}
                   label={t(`Study.Step.${key}`)}
-                  description={i === 0 ? t("Study.InProgress") : t("Study.Soon")}
+                  description={
+                    i === 0
+                      ? t("Study.Games", { n: selection.datasetGames.length })
+                      : i === 3
+                        ? t("Study.Games", { n: selection.verifyGames.length })
+                        : t("Study.Available")
+                  }
                 />
               ))}
             </Stepper>
           </Paper>
 
-          {user ? (
-            <DiagnosisSelection key={user.name} user={user} />
-          ) : (
+          {user && step === 0 && <DiagnosisSelection key={user.name} selection={selection} />}
+          {user && step === 1 && (
+            <LessonPanel games={selection.datasetGames} playerOf={selection.playerOf} />
+          )}
+          {user && step === 2 && (
+            <ExercisePanel games={selection.datasetGames} playerOf={selection.playerOf} />
+          )}
+          {user && step === 3 && <VerifyPanel selection={selection} />}
+          {!user && (
             <Paper withBorder style={{ borderWidth: 2 }} p="xl">
               <Center>
                 <Stack align="center" gap="sm">
