@@ -58,7 +58,8 @@ pub struct CoachMoveRequest {
     pub level: String,
 }
 
-/// Impostazioni del server LLM (OpenAI-compatibile, per esempio LM Studio).
+/// Impostazioni del server LLM, locale (LM Studio, Ollama) o su cloud: qualsiasi servizio
+/// compatibile con l'API OpenAI (`/chat/completions`, `/models`).
 #[derive(Deserialize, Serialize, Debug, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CoachSettings {
@@ -67,6 +68,20 @@ pub struct CoachSettings {
     pub model: String,
     pub temperature: f32,
     pub max_tokens: u32,
+    /// Chiave dei servizi cloud, inviata come `Authorization: Bearer`. Assente per i server locali.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// `reasoning_effort` da inviare (per esempio "none" per spegnere il thinking di Gemma in
+    /// LM Studio). Assente = non inviato: alcuni servizi rifiutano il parametro.
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    /// Se falso i nomi dei giocatori non vengono inviati (servizi cloud): restano colori ed Elo.
+    #[serde(default = "default_true")]
+    pub share_player_names: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize, Debug, Clone, Type)]
@@ -89,6 +104,10 @@ pub enum CoachError {
     Timeout(String),
     /// Il server ha risposto con un errore (per esempio modello non caricato).
     Server(String),
+    /// Chiave API mancante o non valida (HTTP 401/403); il dettaglio è il messaggio del server.
+    Unauthorized(String),
+    /// Limite di richieste del servizio raggiunto (HTTP 429): secondi da attendere, se noti.
+    RateLimited(Option<u32>),
     /// Risposta vuota o non leggibile.
     BadResponse(String),
     /// Dati della posizione non validi.

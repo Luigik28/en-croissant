@@ -32,26 +32,152 @@ import { getAnnotation } from "@/utils/score";
 import type { Session } from "@/utils/session";
 import { type GameHeaders, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { bookIndex, bumpArchiveVersion, lineFens, scoreCategory } from "./moveCategory";
+import { isLocalUrl, PROVIDERS, type ProviderId, type ProviderSettings } from "./providers";
 
 // ---------------------------------------------------------------------------
-// Impostazioni (salvate nel localStorage dell'app). Motore e tempo sono quelli del report.
+// Impostazioni (salvate nel localStorage dell'app, chiavi API comprese). Motore e tempo di
+// Stockfish sono quelli del report.
 // ---------------------------------------------------------------------------
 
-export type CoachConfig = {
+/** Un'AI configurata nella pagina "Intelligenza artificiale". Lo stesso fornitore può esserci più volte. */
+export type AiEntry = {
+    id: string;
+    type: ProviderId;
+    name: string;
     url: string;
     model: string;
+    apiKey: string;
+};
+
+export type CoachConfig = {
     level: "beginner" | "advanced";
+    /** AI aggiunte dall'utente. */
+    ais?: AiEntry[];
+    /** id dell'AI predefinita: quella che usa il Coach. */
+    defaultAi?: string;
+    /** Impostazioni delle versioni precedenti: convertite in `ais` alla lettura. */
+    provider?: ProviderId;
+    providers?: Partial<Record<ProviderId, ProviderSettings>>;
+    url?: string;
+    model?: string;
 };
 
 export const coachConfigAtom = atomWithStorage<CoachConfig>("coach-settings", {
-    url: "http://localhost:1234/v1",
-    model: "google/gemma-4-12b-qat",
     level: "beginner",
 });
 
-export function llmSettings(config: CoachConfig): CoachSettings {
-    // temperature bassa: il modello deve attenersi ai fatti forniti.
-    return { url: config.url, model: config.model, temperature: 0.3, maxTokens: 400 };
+function newId(type: ProviderId) {
+    return `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** Nuova AI del fornitore indicato, con indirizzo e modello predefiniti. */
+export function newAi(type: ProviderId, name: string): AiEntry {
+    const preset = PROVIDERS[type];
+    return { id: newId(type), type, name, url: preset.url, model: preset.model, apiKey: "" };
+}
+
+/**
+ * Elenco delle AI e id della predefinita. Senza elenco salvato (versioni precedenti o primo
+ * avvio) lo ricava dalle vecchie impostazioni: LM Studio sempre, più ogni fornitore configurato.
+ */
+export function aiList(config: CoachConfig): { ais: AiEntry[]; defaultId: string | null } {
+    let ais = config.ais;
+    let defaultId = config.defaultAi ?? null;
+    if (!ais) {
+        const lm = config.providers?.lmstudio;
+        const lmPreset = PROVIDERS.lmstudio;
+        ais = [
+            {
+                id: "lmstudio-1",
+                type: "lmstudio",
+                name: lmPreset.label,
+                url: lm?.url || config.url || lmPreset.url,
+                model: lm?.model ?? config.model ?? lmPreset.model,
+                apiKey: lm?.apiKey ?? "",
+            },
+        ];
+        for (const [type, saved] of Object.entries(config.providers ?? {}) as [
+            ProviderId,
+            ProviderSettings,
+        ][]) {
+            if (type === "lmstudio" || !(saved.apiKey || saved.model)) continue;
+            const preset = PROVIDERS[type];
+            ais.push({
+                id: `${type}-1`,
+                type,
+                name: preset.label || type,
+                url: saved.url || preset.url,
+                model: saved.model,
+                apiKey: saved.apiKey,
+            });
+        }
+        defaultId = ais.find((a) => a.type === (config.provider ?? "lmstudio"))?.id ?? null;
+    }
+    if (!ais.some((a) => a.id === defaultId)) defaultId = ais[0]?.id ?? null;
+    return { ais, defaultId };
+}
+
+/** L'AI usata dal Coach, se ce n'è almeno una. */
+export function defaultAi(config: CoachConfig): AiEntry | null {
+    const { ais, defaultId } = aiList(config);
+    return ais.find((a) => a.id === defaultId) ?? null;
+}
+
+function withAis(config: CoachConfig, ais: AiEntry[], defaultId: string | null): CoachConfig {
+    if (!ais.some((a) => a.id === defaultId)) defaultId = ais[0]?.id ?? null;
+    return { ...config, ais, defaultAi: defaultId ?? undefined };
+}
+
+/** Aggiunge un'AI; se è la prima diventa la predefinita. */
+export function addAi(config: CoachConfig, ai: AiEntry): CoachConfig {
+    const { ais, defaultId } = aiList(config);
+    return withAis(config, [...ais, ai], defaultId ?? ai.id);
+}
+
+export function updateAi(config: CoachConfig, id: string, patch: Partial<AiEntry>): CoachConfig {
+    const { ais, defaultId } = aiList(config);
+    return withAis(
+        config,
+        ais.map((a) => (a.id === id ? { ...a, ...patch, id } : a)),
+        defaultId,
+    );
+}
+
+/** Rimuove un'AI; se era la predefinita, lo diventa la prima rimasta. */
+export function removeAi(config: CoachConfig, id: string): CoachConfig {
+    const { ais, defaultId } = aiList(config);
+    return withAis(
+        config,
+        ais.filter((a) => a.id !== id),
+        defaultId,
+    );
+}
+
+export function setDefaultAi(config: CoachConfig, id: string): CoachConfig {
+    const { ais } = aiList(config);
+    return withAis(config, ais, id);
+}
+
+/** Impostazioni per il comando Rust di un'AI. */
+export function aiSettings(ai: AiEntry): CoachSettings {
+    const preset = PROVIDERS[ai.type];
+    return {
+        url: ai.url,
+        model: ai.model,
+        // temperature bassa: il modello deve attenersi ai fatti forniti.
+        temperature: 0.3,
+        maxTokens: preset.maxTokens,
+        apiKey: ai.apiKey.trim() || null,
+        reasoningEffort: preset.reasoningEffort ?? null,
+        // I nomi dei giocatori restano sul computer: si inviano solo ai server locali.
+        sharePlayerNames: isLocalUrl(ai.url),
+    };
+}
+
+/** Impostazioni dell'AI predefinita (null se non ce n'è nessuna). */
+export function llmSettings(config: CoachConfig): CoachSettings | null {
+    const ai = defaultAi(config);
+    return ai ? aiSettings(ai) : null;
 }
 
 /** Il motore scelto nelle impostazioni del report, o il primo motore locale. */
@@ -80,6 +206,8 @@ export type CoachJob = {
     keyMoves: KeyMove[];
     error?: string;
     coachError?: CoachError;
+    /** Secondi di attesa per il limite di richieste del servizio cloud. */
+    waitSeconds?: number;
 };
 
 export const coachJobFamily = atomFamily((_tab: string) => atom<CoachJob | null>(null));
@@ -171,7 +299,9 @@ async function gameInfo(
 export function coachErrorMessage(e: CoachError, t: TFunction): string {
     switch (e.kind) {
         case "Unreachable":
-            return t("Coach.Error.Unreachable", { url: e.detail });
+            return isLocalUrl(e.detail)
+                ? t("Coach.Error.Unreachable", { url: e.detail })
+                : t("Coach.Error.UnreachableCloud", { url: e.detail });
         case "Timeout":
             return t("Coach.Error.Timeout");
         case "Server":
@@ -180,6 +310,12 @@ export function coachErrorMessage(e: CoachError, t: TFunction): string {
             return t("Coach.Error.BadResponse", { detail: e.detail });
         case "InvalidInput":
             return t("Coach.Error.InvalidInput", { detail: e.detail });
+        case "Unauthorized":
+            return t("Coach.Error.Unauthorized", { detail: e.detail });
+        case "RateLimited":
+            return e.detail
+                ? t("Coach.Error.RateLimited", { seconds: e.detail })
+                : t("Coach.Error.RateLimitedLater");
         default:
             return String(e);
     }
@@ -335,7 +471,9 @@ async function requestExplanation(
         game: await gameInfo(ctx.headers, fensAlong(root, path), ctx.user),
         level: ctx.config.level,
     };
-    const res = await commands.coachExplainMove(request, llmSettings(ctx.config));
+    const settings = llmSettings(ctx.config);
+    if (!settings) throw new Error("nessuna AI configurata");
+    const res = await commands.coachExplainMove(request, settings);
     if (res.status === "error") throw new CoachFailure(res.error);
     return res.data;
 }
@@ -422,6 +560,56 @@ function isRecapture(prev: TreeNode, node: TreeNode) {
 const KEY_ANNOTATIONS: (Annotation | "")[] = ["??", "?", "?!", "!", "!!", "!?"];
 
 /**
+ * Errori consecutivi nell'analisi della partita: `fail` restituisce true quando lo stesso tipo di
+ * errore si ripete `limit` volte di fila. Serve a fermarsi presto invece di consumare la quota
+ * gratuita di un servizio cloud su un errore che si ripeterebbe a ogni mossa.
+ */
+export function repeatedFailure(limit = 2) {
+    let last: string | null = null;
+    let count = 0;
+    return {
+        fail(kind: string): boolean {
+            count = kind === last ? count + 1 : 1;
+            last = kind;
+            return count >= limit;
+        },
+        success() {
+            last = null;
+            count = 0;
+        },
+    };
+}
+
+/** Attesa massima per il limite di richieste: oltre, è finita la quota (per esempio giornaliera). */
+const MAX_WAIT_SECONDS = 120;
+
+/**
+ * Esegue `request`; se il servizio cloud risponde "troppe richieste" aspetta il tempo indicato
+ * (conto alla rovescia in `onWait`) e riprova, al massimo 3 volte.
+ */
+async function withRateLimitRetry<T>(
+    request: () => Promise<T>,
+    onWait: (seconds: number | undefined) => void,
+    cancelled: () => boolean,
+): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await request();
+        } catch (e) {
+            const limited = e instanceof CoachFailure && e.coachError.kind === "RateLimited";
+            const wait = limited ? ((e.coachError.detail as number | null) ?? 20) : 0;
+            if (!limited || wait > MAX_WAIT_SECONDS || attempt >= 3) throw e;
+            for (let s = wait; s > 0; s--) {
+                if (cancelled()) throw e;
+                onWait(s);
+                await new Promise((r) => setTimeout(r, 1000));
+            }
+            onWait(undefined);
+        }
+    }
+}
+
+/**
  * Spiega le mosse importanti della linea principale (errori, imprecisioni, mosse buone; non le
  * mosse da libro). Va chiamata quando la partita è già analizzata: dopo il report, oppure con
  * tutte le posizioni nell'archivio (vedi `needsReport`). Aggiorna `coachJobFamily(tab)` man mano.
@@ -479,6 +667,7 @@ export async function explainGame(ctx: ExplainContext) {
     };
     setJob(job);
 
+    const failures = repeatedFailure(2);
     for (let k = 0; k < keys.length; k++) {
         if (cancelled()) {
             setJob({ ...job, running: false, phase: "cancelled" });
@@ -498,16 +687,25 @@ export async function explainGame(ctx: ExplainContext) {
                 after = res[1] ?? null;
             }
             if (!before) throw new Error("engine");
-            const result = await requestExplanation(
-                ctx,
-                path,
-                moves[index - 1],
-                before,
-                after,
-                annotation,
-                false,
+            const result = await withRateLimitRetry(
+                () =>
+                    requestExplanation(
+                        ctx,
+                        path,
+                        moves[index - 1],
+                        before,
+                        after,
+                        annotation,
+                        false,
+                    ),
+                (seconds) => {
+                    job = { ...job, waitSeconds: seconds };
+                    setJob(job);
+                },
+                cancelled,
             );
             saveExplanation(ctx.store, path, result.text, after, annotation);
+            failures.success();
             job = {
                 ...job,
                 done: k + 1,
@@ -519,14 +717,17 @@ export async function explainGame(ctx: ExplainContext) {
                 setJob({ ...job, running: false, phase: "cancelled" });
                 return;
             }
-            // Se il server non risponde è inutile continuare con le altre mosse.
+            // Server spento, chiave non valida o quota finita: inutile continuare con le altre mosse.
             if (
                 e instanceof CoachFailure &&
-                ["Unreachable", "Timeout"].includes(e.coachError.kind)
+                ["Unreachable", "Timeout", "Unauthorized", "RateLimited"].includes(
+                    e.coachError.kind,
+                )
             ) {
                 setJob({ ...job, running: false, phase: "error", coachError: e.coachError });
                 return;
             }
+            const failure = e instanceof CoachFailure ? e.coachError : null;
             job = {
                 ...job,
                 done: k + 1,
@@ -537,6 +738,17 @@ export async function explainGame(ctx: ExplainContext) {
                 ),
             };
             setJob(job);
+            // Stesso errore due volte di fila: inutile continuare con le altre mosse.
+            if (failures.fail(failure?.kind ?? String(e))) {
+                setJob({
+                    ...job,
+                    running: false,
+                    phase: "error",
+                    coachError: failure ?? undefined,
+                    error: failure ? undefined : String(e),
+                });
+                return;
+            }
         }
     }
     setJob({ ...job, running: false, phase: "done" });

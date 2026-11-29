@@ -110,21 +110,24 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
 
     // Partita
     u.push_str("PARTITA\n");
+    // Senza nome (per esempio con i servizi cloud, che non lo ricevono) resta solo l'Elo.
     let player = |name: &Option<String>, elo: &Option<i32>| -> String {
-        let name = name
-            .clone()
-            .filter(|n| !n.is_empty() && n != "?")
-            .unwrap_or_else(|| "?".into());
-        match elo {
-            Some(e) if *e > 0 => format!("{name} ({e})"),
-            _ => name,
+        let name = name.clone().filter(|n| !n.is_empty() && n != "?");
+        let elo = elo.filter(|e| *e > 0);
+        match (name, elo) {
+            (Some(n), Some(e)) => format!("{n} ({e})"),
+            (Some(n), None) => n,
+            (None, Some(e)) => format!("Elo {e}"),
+            (None, None) => "?".into(),
         }
     };
-    u.push_str(&format!(
-        "Bianco: {}. Nero: {}.\n",
+    let (white, black) = (
         player(&req.game.white, &req.game.white_elo),
-        player(&req.game.black, &req.game.black_elo)
-    ));
+        player(&req.game.black, &req.game.black_elo),
+    );
+    if white != "?" || black != "?" {
+        u.push_str(&format!("Bianco: {white}. Nero: {black}.\n"));
+    }
     match (&req.game.opening, &req.game.eco) {
         (Some(o), Some(e)) if !o.is_empty() && !e.is_empty() => {
             u.push_str(&format!("Apertura: {o} ({e}).\n"))
@@ -316,4 +319,50 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
         system: format!("{SYSTEM_PROMPT}\n{level}"),
         user: u,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coach::types::{CoachGameInfo, CoachLine, CoachScore};
+
+    fn request(white: Option<&str>, black: Option<&str>) -> CoachMoveRequest {
+        let line = |uci: &[&str], cp: i32| CoachLine {
+            uci_moves: uci.iter().map(|m| m.to_string()).collect(),
+            score: CoachScore {
+                cp: Some(cp),
+                mate: None,
+            },
+        };
+        CoachMoveRequest {
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+            move_uci: "e2e4".into(),
+            best_lines: vec![line(&["e2e4", "e7e5"], 30)],
+            reply_line: Some(line(&["e7e5"], 30)),
+            annotation: String::new(),
+            book: true,
+            clock_seconds: None,
+            game: CoachGameInfo {
+                white: white.map(str::to_string),
+                black: black.map(str::to_string),
+                white_elo: Some(1200),
+                black_elo: Some(1250),
+                user_color: Some("white".into()),
+                ..Default::default()
+            },
+            level: "beginner".into(),
+        }
+    }
+
+    #[test]
+    fn names_only_when_present() {
+        let with = build_prompt(&request(Some("Luigik28"), Some("Rivale"))).unwrap();
+        assert!(with
+            .user
+            .contains("Bianco: Luigik28 (1200). Nero: Rivale (1250)."));
+        // Senza nomi (servizi cloud) restano gli Elo e nessun nome compare nel prompt.
+        let without = build_prompt(&request(None, None)).unwrap();
+        assert!(without.user.contains("Bianco: Elo 1200. Nero: Elo 1250."));
+        assert!(!without.user.contains("Luigik28"));
+    }
 }

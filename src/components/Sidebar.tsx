@@ -2,6 +2,7 @@
 import { AppShellSection, Stack, Tooltip } from "@mantine/core";
 import {
   type Icon,
+  IconAi,
   IconChess,
   IconCpu,
   IconDatabase,
@@ -47,6 +48,8 @@ const linksdata = [
     url: "/databases",
   },
   { icon: IconCpu, label: "Engines", url: "/engines" },
+  // Fork (Coach): impostazioni dell'AI che spiega le mosse.
+  { icon: IconAi, label: "Ai", url: "/ai" },
 ];
 
 export function SideBar() {

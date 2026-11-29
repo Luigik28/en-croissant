@@ -29,9 +29,9 @@ async coachExplainMove(request: CoachMoveRequest, settings: CoachSettings) : Pro
     else return { status: "error", error: e  as any };
 }
 },
-async coachListModels(url: string) : Promise<Result<string[], CoachError>> {
+async coachListModels(url: string, apiKey: string | null, keyCheckPath: string | null) : Promise<Result<string[], CoachError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_list_models", { url }) };
+    return { status: "ok", data: await TAURI_INVOKE("coach_list_models", { url, apiKey, keyCheckPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -570,6 +570,14 @@ export type CoachError =
  */
 { kind: "Server"; detail: string } | 
 /**
+ * Chiave API mancante o non valida (HTTP 401/403); il dettaglio è il messaggio del server.
+ */
+{ kind: "Unauthorized"; detail: string } | 
+/**
+ * Limite di richieste del servizio raggiunto (HTTP 429): secondi da attendere, se noti.
+ */
+{ kind: "RateLimited"; detail: number | null } | 
+/**
  * Risposta vuota o non leggibile.
  */
 { kind: "BadResponse"; detail: string } | 
@@ -650,13 +658,27 @@ level: string }
  */
 export type CoachScore = { cp: number | null; mate: number | null }
 /**
- * Impostazioni del server LLM (OpenAI-compatibile, per esempio LM Studio).
+ * Impostazioni del server LLM, locale (LM Studio, Ollama) o su cloud: qualsiasi servizio
+ * compatibile con l'API OpenAI (`/chat/completions`, `/models`).
  */
 export type CoachSettings = { 
 /**
  * Per esempio `http://localhost:1234/v1`.
  */
-url: string; model: string; temperature: number; maxTokens: number }
+url: string; model: string; temperature: number; maxTokens: number; 
+/**
+ * Chiave dei servizi cloud, inviata come `Authorization: Bearer`. Assente per i server locali.
+ */
+apiKey?: string | null; 
+/**
+ * `reasoning_effort` da inviare (per esempio "none" per spegnere il thinking di Gemma in
+ * LM Studio). Assente = non inviato: alcuni servizi rifiutano il parametro.
+ */
+reasoningEffort?: string | null; 
+/**
+ * Se falso i nomi dei giocatori non vengono inviati (servizi cloud): restano colori ed Elo.
+ */
+sharePlayerNames?: boolean }
 export type DatabaseInfo = { needs_conversion: boolean; title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: bigint; filename: string }
 export type DatabaseProgress = { id: string; progress: number }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"

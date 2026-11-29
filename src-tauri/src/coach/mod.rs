@@ -22,12 +22,19 @@ use types::{CoachError, CoachExplanation, CoachMoveRequest, CoachSettings};
 #[tauri::command]
 #[specta::specta]
 pub async fn coach_explain_move(
-    request: CoachMoveRequest,
+    mut request: CoachMoveRequest,
     settings: CoachSettings,
 ) -> Result<CoachExplanation, CoachError> {
+    // Ai servizi cloud non si inviano i nomi dei giocatori: bastano colori ed Elo.
+    if !settings.share_player_names {
+        request.game.white = None;
+        request.game.black = None;
+    }
     let prompt = prompt::build_prompt(&request).map_err(CoachError::InvalidInput)?;
     let start = Instant::now();
-    let text = llm::chat(&settings, &prompt.system, &prompt.user).await?;
+    let text = llm::chat(&settings, &prompt.system, &prompt.user)
+        .await
+        .inspect_err(|e| log_failure("spiegazione", &settings.url, &settings.model, e))?;
     let elapsed_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
     info!(
         "Coach: spiegata la mossa {} con {} in {} ms",
@@ -43,8 +50,24 @@ pub async fn coach_explain_move(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn coach_list_models(url: String) -> Result<Vec<String>, CoachError> {
-    llm::list_models(&url).await
+pub async fn coach_list_models(
+    url: String,
+    api_key: Option<String>,
+    key_check_path: Option<String>,
+) -> Result<Vec<String>, CoachError> {
+    llm::list_models(&url, api_key.as_deref(), key_check_path.as_deref())
+        .await
+        .inspect_err(|e| log_failure("elenco dei modelli", &url, "", e))
+}
+
+/// Errore del server LLM nel log: servizio, modello e motivo. Mai la chiave né il prompt.
+fn log_failure(what: &str, url: &str, model: &str, error: &CoachError) {
+    let host = url
+        .split("://")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or(url);
+    warn!("Coach: errore in {what} ({host} {model}): {error:?}");
 }
 
 /// Informazioni per le categorie delle mosse di una linea. `fens[0]` è la posizione iniziale,

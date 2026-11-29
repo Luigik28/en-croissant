@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Badge,
   Button,
   Collapse,
@@ -23,6 +24,7 @@ import {
   IconSparkles,
   IconZoomCheck,
 } from "@tabler/icons-react";
+import { Link } from "@tanstack/react-router";
 import { getDefaultStore, useAtom, useAtomValue } from "jotai";
 import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,6 +43,7 @@ import {
   coachConfigAtom,
   coachErrorMessage,
   coachJobFamily,
+  defaultAi,
   type ExplainContext,
   explainGame,
   explainMove,
@@ -74,6 +77,8 @@ function CoachPanel() {
 
   const tab = useAtomValue(activeTabAtom) ?? "";
   const config = useAtomValue(coachConfigAtom);
+  // L'AI predefinita, scelta con la stellina nella pagina "Intelligenza artificiale".
+  const ai = defaultAi(config);
   const engines = useAtomValue(enginesAtom);
   const sessions = useAtomValue(sessionsAtom);
   const [job, setJob] = useAtom(coachJobFamily(tab));
@@ -193,8 +198,8 @@ function CoachPanel() {
       <Stack p="md" gap="sm">
         {/* Intestazione con le impostazioni */}
         <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" c="dimmed">
-            {config.model}
+          <Text size="sm" c="dimmed" truncate>
+            {ai ? `${ai.name}${ai.model ? ` · ${ai.model}` : ""}` : ""}
           </Text>
           <Tooltip label={t("Coach.Settings.Title")}>
             <ActionIcon variant="subtle" onClick={() => setShowSettings((v) => !v)}>
@@ -211,6 +216,13 @@ function CoachPanel() {
         {!engine && (
           <Alert color="yellow" icon={<IconAlertCircle size="1rem" />}>
             {t("Coach.NoEngine")}
+          </Alert>
+        )}
+        {!ai && (
+          <Alert color="yellow" icon={<IconAlertCircle size="1rem" />}>
+            <Anchor component={Link} to="/ai" size="sm">
+              {t("Coach.NoAi")}
+            </Anchor>
           </Alert>
         )}
 
@@ -259,7 +271,7 @@ function CoachPanel() {
             <Button
               leftSection={explanation ? <IconReload size="1rem" /> : <IconSparkles size="1rem" />}
               variant={explanation ? "default" : "filled"}
-              disabled={!engine || single.loading || jobRunning}
+              disabled={!engine || !ai || single.loading || jobRunning}
               onClick={explainSelected}
             >
               {explanation ? t("Coach.Regenerate") : t("Coach.ExplainMove")}
@@ -301,6 +313,7 @@ function CoachPanel() {
             variant="light"
             disabled={
               !engine ||
+              !ai ||
               jobRunning ||
               reportInProgress ||
               single.loading ||
@@ -337,6 +350,11 @@ function CoachPanel() {
                 <Text size="sm" c="dimmed">
                   {t("Coach.Phase.Explain", { done: job.done, total: job.total })}
                 </Text>
+                {job.waitSeconds !== undefined && (
+                  <Text size="sm" c="yellow">
+                    {t("Coach.Phase.Waiting", { seconds: job.waitSeconds })}
+                  </Text>
+                )}
                 <Progress value={job.total ? (job.done / job.total) * 100 : 0} size="sm" />
               </>
             )}
