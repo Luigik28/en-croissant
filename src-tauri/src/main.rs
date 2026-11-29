@@ -4,6 +4,7 @@
 )]
 
 mod chess;
+mod coach;
 mod db;
 mod engine;
 mod error;
@@ -127,6 +128,10 @@ fn main() {
         .commands(tauri_specta::collect_commands!(
             close_splashscreen,
             vision::recognize_chess_image,
+            coach::coach_explain_move,
+            coach::coach_list_models,
+            coach::coach_line_info,
+            coach::coach_cached_analysis,
             get_best_moves,
             analyze_game,
             cancel_analysis,

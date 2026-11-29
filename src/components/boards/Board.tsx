@@ -58,6 +58,7 @@ import { TreeStateContext } from "../common/TreeStateContext";
 import FideInfo from "../databases/FideInfo";
 import { updateCardPerformance } from "../files/opening";
 import { arrowColors } from "../panels/analysis/BestMoves";
+import MoveCategoryHint from "../panels/coach/MoveCategoryHint";
 import AnnotationHint from "./AnnotationHint";
 import { BoardBar } from "./BoardBar";
 import Clock from "./Clock";
@@ -447,6 +448,13 @@ function Board({
                     />
                   </Box>
                 </Box>
+              )}
+            {/* Fork (Coach): categoria della mossa (libro, migliore...) se non ha annotazioni */}
+            {showComments &&
+              currentNode.annotations.length === 0 &&
+              currentNode.move &&
+              square !== undefined && (
+                <MoveCategoryHint orientation={orientation} square={square} />
               )}
             <Box
               h="100%"

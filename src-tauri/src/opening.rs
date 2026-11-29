@@ -81,6 +81,17 @@ pub fn get_opening_from_setup(setup: Setup) -> Result<String, Error> {
         .ok_or_else(|| Error::NoOpeningFound)
 }
 
+/// Fork (Coach): vero se la posizione compare nell'elenco delle aperture.
+/// Confronta pezzi, tratto e arrocchi ma non i contatori delle mosse, così riconosce anche le trasposizioni.
+pub fn is_book_position(setup: &Setup) -> bool {
+    OPENINGS.iter().any(|o| {
+        o.pgn.is_some()
+            && o.setup.board == setup.board
+            && o.setup.turn == setup.turn
+            && o.setup.castling_rights == setup.castling_rights
+    })
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn search_opening_name(query: String) -> Result<Vec<OutOpening>, Error> {

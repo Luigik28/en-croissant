@@ -640,6 +640,13 @@ pub async fn analyze_game(
             }
         }
     }
+    // Fork (Coach): conserva le linee di ogni posizione nell'archivio delle analisi.
+    crate::coach::cache::store_analysis(
+        &app,
+        fens.iter()
+            .zip(&analysis)
+            .map(|(f, a)| (f.0.to_string(), &a.best, a.is_sacrifice)),
+    );
     update_progress(&state.progress_state, &app, id.clone(), 100.0, true)?;
     state.analysis_cancel_flags.remove(&id);
     Ok(analysis)

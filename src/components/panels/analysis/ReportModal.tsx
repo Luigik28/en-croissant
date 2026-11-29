@@ -10,7 +10,8 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { enginesAtom, referenceDbAtom } from "@/state/atoms";
 import type { LocalEngine } from "@/utils/engines";
 
-const reportSettingsAtom = atomWithStorage("report-settings", {
+// Fork (Coach): esportato, il Coach analizza la partita con le stesse impostazioni del report.
+export const reportSettingsAtom = atomWithStorage("report-settings", {
   novelty: true,
   reversed: true,
   variations: true,
@@ -25,6 +26,7 @@ function ReportModal({
   reportingMode,
   closeReportingMode,
   setInProgress,
+  onFinished,
 }: {
   tab: string;
   initialFen: string;
@@ -32,6 +34,8 @@ function ReportModal({
   reportingMode: boolean;
   closeReportingMode: () => void;
   setInProgress: (value: boolean) => void;
+  /** Fork (Coach): chiamata a fine analisi, con `true` se è andata a buon fine. */
+  onFinished?: (ok: boolean) => void;
 }) {
   const { t } = useTranslation();
 
@@ -99,6 +103,7 @@ function ReportModal({
             showVariations: form.values.variations,
           });
         }
+        onFinished?.(analysis.status === "ok");
       })
       .finally(() => setInProgress(false));
   }

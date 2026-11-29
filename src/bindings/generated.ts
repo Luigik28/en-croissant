@@ -21,6 +21,31 @@ async recognizeChessImage(path: string) : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async coachExplainMove(request: CoachMoveRequest, settings: CoachSettings) : Promise<Result<CoachExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_explain_move", { request, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coachListModels(url: string) : Promise<Result<string[], CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_list_models", { url }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coachLineInfo(fens: string[]) : Promise<CoachLineInfo> {
+    return await TAURI_INVOKE("coach_line_info", { fens });
+},
+/**
+ * Analisi archiviate per ogni FEN (null se la posizione non è mai stata analizzata).
+ */
+async coachCachedAnalysis(fens: string[]) : Promise<(CoachCachedAnalysis | null)[]> {
+    return await TAURI_INVOKE("coach_cached_analysis", { fens });
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -520,6 +545,118 @@ export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties:
 export type BestMoves = { nodes: number; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: number }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number }
 export type ClockUpdateEvent = { gameId: string; whiteTime: bigint | null; blackTime: bigint | null }
+/**
+ * Analisi archiviata di una posizione.
+ */
+export type CoachCachedAnalysis = { 
+/**
+ * Linee del motore in JSON, nel formato `BestMoves[]`.
+ */
+lines: string; isSacrifice: boolean }
+/**
+ * Errori del Coach, tradotti nel frontend.
+ */
+export type CoachError = 
+/**
+ * Server LLM non raggiungibile (LM Studio spento o server non avviato).
+ */
+{ kind: "Unreachable"; detail: string } | 
+/**
+ * Il server non ha risposto entro il tempo massimo.
+ */
+{ kind: "Timeout"; detail: string } | 
+/**
+ * Il server ha risposto con un errore (per esempio modello non caricato).
+ */
+{ kind: "Server"; detail: string } | 
+/**
+ * Risposta vuota o non leggibile.
+ */
+{ kind: "BadResponse"; detail: string } | 
+/**
+ * Dati della posizione non validi.
+ */
+{ kind: "InvalidInput"; detail: string }
+export type CoachExplanation = { text: string; model: string; elapsedMs: number; 
+/**
+ * Il messaggio inviato al modello, per controllare quali dati ha ricevuto.
+ */
+prompt: string }
+/**
+ * Dati della partita utili al contesto della spiegazione.
+ */
+export type CoachGameInfo = { white: string | null; black: string | null; whiteElo: number | null; blackElo: number | null; opening: string | null; eco: string | null; 
+/**
+ * "white" o "black": il colore del giocatore che si sta allenando, se noto.
+ */
+userColor: string | null }
+/**
+ * Una linea del motore: mosse in UCI a partire dalla posizione indicata.
+ */
+export type CoachLine = { uciMoves: string[]; score: CoachScore }
+/**
+ * Informazioni per le categorie delle mosse di una linea. `fens[0]` è la posizione iniziale,
+ * `fens[i]` quella dopo la mossa i.
+ */
+export type CoachLineInfo = { 
+/**
+ * Indice dell'ultima mossa da libro (0 = nessuna): le mosse 1..=last_book sono da libro.
+ */
+lastBook: number; 
+/**
+ * Per ogni posizione, la prima scelta di Stockfish in SAN, se è nell'archivio delle analisi.
+ */
+bestSan: (string | null)[] }
+/**
+ * Tutto quello che serve per spiegare una mossa. I calcoli li ha già fatti Stockfish.
+ */
+export type CoachMoveRequest = { 
+/**
+ * Posizione prima della mossa.
+ */
+fen: string; 
+/**
+ * Mossa giocata, in UCI.
+ */
+moveUci: string; 
+/**
+ * Linee migliori nella posizione prima della mossa (MultiPV, la prima è la migliore).
+ */
+bestLines: CoachLine[]; 
+/**
+ * Linea migliore dopo la mossa giocata (cioè la risposta dell'avversario).
+ * Assente se la mossa chiude la partita.
+ */
+replyLine: CoachLine | null; 
+/**
+ * Giudizio della mossa con le stesse soglie del report: "??", "?", "?!", "!", "!!", "!?" o "".
+ */
+annotation: string; 
+/**
+ * Mossa da libro: segue la teoria delle aperture (elenco delle aperture dell'app).
+ */
+book?: boolean; 
+/**
+ * Tempo rimasto sull'orologio di chi ha mosso, in secondi.
+ */
+clockSeconds: number | null; game: CoachGameInfo; 
+/**
+ * "beginner" o "advanced".
+ */
+level: string }
+/**
+ * Valutazione di Stockfish dal punto di vista del Bianco.
+ * È valorizzato `cp` (centipedoni) oppure `mate` (matto in N, negativo se subisce il Bianco).
+ */
+export type CoachScore = { cp: number | null; mate: number | null }
+/**
+ * Impostazioni del server LLM (OpenAI-compatibile, per esempio LM Studio).
+ */
+export type CoachSettings = { 
+/**
+ * Per esempio `http://localhost:1234/v1`.
+ */
+url: string; model: string; temperature: number; maxTokens: number }
 export type DatabaseInfo = { needs_conversion: boolean; title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: bigint; filename: string }
 export type DatabaseProgress = { id: string; progress: number }
 export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
