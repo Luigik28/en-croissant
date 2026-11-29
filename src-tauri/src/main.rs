@@ -137,6 +137,8 @@ fn main() {
             coach::study::study_pause,
             coach::study::study_cancel,
             coach::study::study_analyzed,
+            coach::study::study_classify,
+            coach::study::study_dataset,
             get_best_moves,
             analyze_game,
             cancel_analysis,

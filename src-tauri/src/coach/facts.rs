@@ -473,7 +473,7 @@ fn targets_list(targets: &[(Square, Role)]) -> String {
 }
 
 /// Bersagli attaccati dal pezzo in `sq` che contano davvero: re, pezzi di valore maggiore o pezzi non difesi.
-fn double_attack_targets(board: &Board, sq: Square) -> Vec<(Square, Role)> {
+pub(crate) fn double_attack_targets(board: &Board, sq: Square) -> Vec<(Square, Role)> {
     let Some(piece) = board.piece_at(sq) else {
         return vec![];
     };
@@ -530,7 +530,12 @@ pub fn describe_move(pos: &Chess, m: Move) -> String {
 /// Differenza di materiale (pov − avversario) in un punto "calmo" della linea: l'ultima posizione,
 /// entro `max_plies` semimosse, dopo la quale la linea non continua con una cattura.
 /// Così non ci si ferma a metà di uno scambio. Restituisce anche quante semimosse ha usato.
-fn settled_material(pos: &Chess, line: &[Move], max_plies: usize, pov: Color) -> (i32, usize) {
+pub(crate) fn settled_material(
+    pos: &Chess,
+    line: &[Move],
+    max_plies: usize,
+    pov: Color,
+) -> (i32, usize) {
     let diff = |b: &Board| material(b, pov) - material(b, !pov);
     let mut p = pos.clone();
     let mut current = diff(p.board());

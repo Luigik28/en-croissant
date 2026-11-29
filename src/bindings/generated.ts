@@ -74,6 +74,26 @@ async studyAnalyzed(dbs: string[], fastDepth: number, deepDepth: number) : Promi
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Classifica partite già analizzate (senza motore: legge le linee dall'archivio), per esempio
+ * quelle analizzate prima che esistesse la classificazione. Restituisce quante ne ha classificate.
+ */
+async studyClassify(games: StudyGameRef[]) : Promise<Result<number, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_classify", { games }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async studyDataset(games: StudyGameKey[]) : Promise<Result<StudyDataset, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_dataset", { games }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -769,7 +789,16 @@ export type StudyAnalyzed = { games: StudyGameKey[];
 /**
  * Secondi di motore per posizione misurati finora (un solo processo), se ci sono dati.
  */
-secondsPerPosition: number | null }
+secondsPerPosition: number | null; 
+/**
+ * Partite già classificate con le regole attuali (dataset della Diagnosi).
+ */
+classified: StudyGameKey[] }
+export type StudyCount = { key: string; count: number }
+/**
+ * Conteggi del dataset per le partite indicate (riquadro di controllo della Diagnosi).
+ */
+export type StudyDataset = { games: number; moves: number; errors: number; thrown: number; byCategory: StudyCount[]; byTheme: StudyThemeCount[] }
 /**
  * Partita già analizzata (database e id).
  */
@@ -819,6 +848,11 @@ export type StudyStartRequest = {
  * Percorso del motore.
  */
 engine: string; workers: number; fastDepth: number; deepDepth: number; games: StudyGameRef[] }
+export type StudyThemeCount = { theme: string; 
+/**
+ * "missed", "found" o "allowed".
+ */
+direction: string; count: number }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
 export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null }

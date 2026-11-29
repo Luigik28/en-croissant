@@ -16,11 +16,12 @@ import { DateInput } from "@mantine/dates";
 import { IconAlertCircle } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { useAtom } from "jotai";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
-import { commands, type StudyGameRef } from "@/bindings";
+import { commands, type StudyGameKey, type StudyGameRef } from "@/bindings";
 import { getDatabases, type SuccessDatabaseInfo } from "@/utils/db";
+import DiagnosisDataset from "./DiagnosisDataset";
 import DiagnosisRun, { formatDuration } from "./DiagnosisRun";
 import {
   estimate,
@@ -94,6 +95,46 @@ export default function DiagnosisSelection({ user }: { user: StudyUser }) {
         plies: g.plies,
       })),
     [toAnalyze, playerOf],
+  );
+
+  // Punto 3: partite analizzate ma non ancora classificate (per esempio prima che esistesse la
+  // classificazione) si classificano da sole, senza motore. Ognuna si prova una volta sola, così
+  // una partita che non si può classificare non fa ripartire il ciclo.
+  const classifiedKeys = useMemo(
+    () => new Set((analyzed?.classified ?? []).map((g) => gameKey(g.db, g.id))),
+    [analyzed],
+  );
+  const attempted = useRef(new Set<string>());
+  const [classifying, setClassifying] = useState(false);
+  useEffect(() => {
+    if (classifying) return;
+    const pending = selected.filter((g) => {
+      const key = gameKey(g.db, g.id);
+      return analyzedKeys.has(key) && !classifiedKeys.has(key) && !attempted.current.has(key);
+    });
+    if (pending.length === 0) return;
+    for (const g of pending) attempted.current.add(gameKey(g.db, g.id));
+    setClassifying(true);
+    commands
+      .studyClassify(
+        pending.map((g) => ({
+          db: g.db,
+          id: g.id,
+          player: playerOf.get(g.db) ?? "",
+          plies: g.plies,
+        })),
+      )
+      .finally(() => {
+        setClassifying(false);
+        refreshAnalyzed();
+      });
+  }, [selected, analyzedKeys, classifiedKeys, classifying, playerOf, refreshAnalyzed]);
+  const datasetGames: StudyGameKey[] = useMemo(
+    () =>
+      selected
+        .filter((g) => classifiedKeys.has(gameKey(g.db, g.id)))
+        .map((g) => ({ db: g.db, id: g.id })),
+    [selected, classifiedKeys],
   );
   const onFinished = useCallback(() => {
     refreshAnalyzed();
@@ -267,6 +308,8 @@ export default function DiagnosisSelection({ user }: { user: StudyUser }) {
 
             <Divider label={t("Study.Run.Title")} labelPosition="left" />
             <DiagnosisRun games={refs} onFinished={onFinished} />
+
+            <DiagnosisDataset games={datasetGames} classifying={classifying} />
           </>
         )}
       </Stack>

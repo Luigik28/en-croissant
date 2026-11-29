@@ -1,4 +1,5 @@
-mod annotations;
+// Fork (Coach): visibile nel crate, la Diagnosi legge i tempi dai commenti delle partite.
+pub(crate) mod annotations;
 pub mod collection;
 mod legacy;
 mod legacy_encoding;

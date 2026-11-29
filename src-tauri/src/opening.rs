@@ -92,6 +92,19 @@ pub fn is_book_position(setup: &Setup) -> bool {
     })
 }
 
+/// Fork (Coach): codice ECO e nome dell'apertura della posizione, ignorando i contatori.
+pub fn book_opening(setup: &Setup) -> Option<(String, String)> {
+    OPENINGS
+        .iter()
+        .find(|o| {
+            o.pgn.is_some()
+                && o.setup.board == setup.board
+                && o.setup.turn == setup.turn
+                && o.setup.castling_rights == setup.castling_rights
+        })
+        .map(|o| (o._eco.clone(), o.name.clone()))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn search_opening_name(query: String) -> Result<Vec<OutOpening>, Error> {

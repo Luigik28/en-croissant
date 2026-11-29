@@ -8,10 +8,13 @@
 //!
 //! Il lavoro gira in background: si controlla con i comandi `study_*` (stato, pausa, annullo).
 
+mod classify;
+mod clocks;
 mod engine;
 mod games;
 mod moments;
 mod store;
+mod themes;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -382,6 +385,8 @@ async fn analyze_game(
         },
     )
     .map_err(|e| e.to_string())?;
+    // 4. Classificazione (punto 3): fatti deterministici nel dataset di study.db.
+    save_classified(settings, game, &loaded, &lines);
 
     let elapsed = job.active_ms();
     job.update(|s| {
@@ -438,7 +443,7 @@ pub fn study_cancel() {
 }
 
 /// Partita già analizzata (database e id).
-#[derive(Serialize, Debug, Clone, Type)]
+#[derive(Serialize, Deserialize, Debug, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StudyGameKey {
     pub db: String,
@@ -451,6 +456,8 @@ pub struct StudyAnalyzed {
     pub games: Vec<StudyGameKey>,
     /// Secondi di motore per posizione misurati finora (un solo processo), se ci sono dati.
     pub seconds_per_position: Option<f64>,
+    /// Partite già classificate con le regole attuali (dataset della Diagnosi).
+    pub classified: Vec<StudyGameKey>,
 }
 
 /// Partite già analizzate con le profondità indicate, e velocità misurata, per il riepilogo.
@@ -469,9 +476,152 @@ pub async fn study_analyzed(
         .map(|(db, id)| StudyGameKey { db, id })
         .collect();
     let seconds_per_position = store::seconds_per_position(&path).map_err(|e| e.to_string())?;
+    let classified = store::classified(&path, &dbs)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(db, id)| StudyGameKey { db, id })
+        .collect();
     Ok(StudyAnalyzed {
+        classified,
         games,
         seconds_per_position,
+    })
+}
+
+/// Classifica una partita analizzata e salva il risultato; gli errori finiscono nel log.
+fn save_classified(
+    settings: &Settings,
+    game: &StudyGameRef,
+    loaded: &games::LoadedGame,
+    lines: &[Option<Value>],
+) -> bool {
+    let Some(c) = classify::classify(loaded, lines, &game.player) else {
+        return false;
+    };
+    match store::save_classification(&settings.study, &game.db, game.id, &game.player, &c) {
+        Ok(()) => true,
+        Err(e) => {
+            warn!(
+                "Diagnosi: classificazione della partita {} non salvata: {e}",
+                game.id
+            );
+            false
+        }
+    }
+}
+
+/// Classifica partite già analizzate (senza motore: legge le linee dall'archivio), per esempio
+/// quelle analizzate prima che esistesse la classificazione. Restituisce quante ne ha classificate.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_classify(
+    games: Vec<StudyGameRef>,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<u32, String> {
+    let settings = Settings {
+        engine: PathBuf::new(),
+        fast_depth: 0,
+        deep_depth: 0,
+        archive: cache::db_path(&app).ok_or("cartella dati dell'app non trovata")?,
+        study: store::db_path(&app).ok_or("cartella dati dell'app non trovata")?,
+    };
+    let mut pools: HashMap<String, Arc<Pool<DuckdbConnectionManager>>> = HashMap::new();
+    for g in &games {
+        if !pools.contains_key(&g.db) {
+            let pool =
+                crate::db::get_duckdb_pool(&state, Path::new(&g.db)).map_err(|e| e.to_string())?;
+            pools.insert(g.db.clone(), pool);
+        }
+    }
+    let t = Instant::now();
+    let count = tauri::async_runtime::spawn_blocking(move || {
+        let mut count = 0u32;
+        for g in &games {
+            let Some(pool) = pools.get(&g.db) else {
+                continue;
+            };
+            let loaded = match games::load_game(pool, g.id) {
+                Ok(l) => l,
+                Err(e) => {
+                    warn!("Diagnosi: partita {} non letta: {e}", g.id);
+                    continue;
+                }
+            };
+            let lines: Vec<Option<Value>> = cache::load(&settings.archive, &loaded.fens)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| a.and_then(|(json, _)| serde_json::from_str(&json).ok()))
+                .collect();
+            count += u32::from(save_classified(&settings, g, &loaded, &lines));
+        }
+        count
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    info!(
+        "Diagnosi: classificate {count} partite in {} ms",
+        t.elapsed().as_millis()
+    );
+    Ok(count)
+}
+
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyCount {
+    pub key: String,
+    pub count: u32,
+}
+
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyThemeCount {
+    pub theme: String,
+    /// "missed", "found" o "allowed".
+    pub direction: String,
+    pub count: u32,
+}
+
+/// Conteggi del dataset per le partite indicate (riquadro di controllo della Diagnosi).
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyDataset {
+    pub games: u32,
+    pub moves: u32,
+    pub errors: u32,
+    pub thrown: u32,
+    pub by_category: Vec<StudyCount>,
+    pub by_theme: Vec<StudyThemeCount>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn study_dataset(
+    games: Vec<StudyGameKey>,
+    app: tauri::AppHandle,
+) -> Result<StudyDataset, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
+    let s = store::dataset_summary(&path, &keys).map_err(|e| e.to_string())?;
+    Ok(StudyDataset {
+        games: s.games,
+        moves: s.moves,
+        errors: s.errors,
+        thrown: s.thrown,
+        by_category: s
+            .by_category
+            .into_iter()
+            .map(|(key, count)| StudyCount { key, count })
+            .collect(),
+        by_theme: s
+            .by_theme
+            .into_iter()
+            .map(|(theme, direction, count)| StudyThemeCount {
+                theme,
+                direction,
+                count,
+            })
+            .collect(),
     })
 }
 
@@ -554,6 +704,48 @@ mod tests {
             .unwrap()
             .unwrap();
         eprintln!("secondi di motore per analisi: {spp:.3}");
+
+        // Dataset (punto 3): partite classificate, tempi letti, apertura, categorie e temi.
+        let keys: Vec<(String, i32)> = ids.iter().map(|id| (db.clone(), *id)).collect();
+        let summary = store::dataset_summary(&settings.study, &keys).unwrap();
+        eprintln!("dataset: {summary:?}");
+        assert_eq!(summary.games as usize, ids.len());
+        assert!(summary.moves > 0);
+        let conn = rusqlite::Connection::open(&settings.study).unwrap();
+        let with_clock: u32 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM moves WHERE clock IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        eprintln!(
+            "mosse con il tempo dell'orologio: {with_clock} su {}",
+            summary.moves
+        );
+        let mut stmt = conn
+            .prepare(
+                "SELECT game_id, color, result, speed, eco, opening, book_plies, thrown FROM games",
+            )
+            .unwrap();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(format!(
+                    "{} {} {} {:?} {:?} {:?} libro {} buttato {}",
+                    r.get::<_, i32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, i32>(6)?,
+                    r.get::<_, bool>(7)?
+                ))
+            })
+            .unwrap();
+        for row in rows {
+            eprintln!("  partita {}", row.unwrap());
+        }
         let loaded = games::load_game(&pool, ids[0]).unwrap();
         let k = loaded.fens.len() - 2;
         let row = cache::load(&settings.archive, &[loaded.fens[k].clone()]).unwrap();

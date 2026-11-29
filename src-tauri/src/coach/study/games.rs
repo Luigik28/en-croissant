@@ -19,13 +19,25 @@ pub fn mainline_moves(bytes: &[u8], fen: Option<&str>) -> Result<Vec<Move>, Stri
     Ok(moves)
 }
 
-/// Una partita pronta per l'analisi.
+/// Una partita pronta per l'analisi e la classificazione.
+#[derive(Default)]
 pub struct LoadedGame {
     /// Posizioni dalla iniziale all'ultima: `positions[k]` è prima della mossa k+1.
     pub positions: Vec<Chess>,
     pub fens: Vec<String>,
+    /// Mosse della linea principale: `moves[k]` porta da `positions[k]` a `positions[k+1]`.
+    pub moves: Vec<Move>,
     pub white: String,
     pub black: String,
+    /// "1-0", "0-1", "1/2-1/2" o altro se ignoto.
+    pub result: String,
+    /// "YYYY.MM.DD", se nota.
+    pub date: Option<String>,
+    pub time_control: String,
+    pub white_elo: Option<i32>,
+    pub black_elo: Option<i32>,
+    /// Tempo rimasto dopo ogni mossa (`clocks[k]` dopo la mossa k+1), dai commenti `[%clk]`.
+    pub clocks: Vec<Option<f64>>,
 }
 
 impl LoadedGame {
@@ -70,25 +82,71 @@ pub fn fen_of(pos: &Chess) -> String {
     Fen::from_position(pos, EnPassantMode::Legal).to_string()
 }
 
-/// Legge una partita dal database.
+/// Tempi dell'orologio della linea principale, dai commenti salvati nel database.
+/// Se i commenti non si leggono, la partita resta senza tempi (non è un errore).
+fn clocks_of(movedata: &[u8], annotations: Option<&[u8]>, fen: Option<&str>) -> Vec<Option<f64>> {
+    use crate::db::annotations::{decode_movetext, restore_movetext};
+    decode_movetext(movedata, fen)
+        .and_then(|bare| restore_movetext(&bare, annotations))
+        .map(|text| super::clocks::mainline_clocks(&text))
+        .unwrap_or_default()
+}
+
+type GameRow = (
+    Option<String>,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+    Option<i32>,
+);
+
+/// Legge una partita dal database, con le informazioni che servono alla classificazione.
 pub fn load_game(pool: &Arc<Pool<DuckdbConnectionManager>>, id: i32) -> Result<LoadedGame, String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
-    let (fen, movedata, white, black): (Option<String>, Vec<u8>, Option<String>, Option<String>) =
+    let (fen, movedata, annotations, white, black, result, tc, date, white_elo, black_elo): GameRow =
         conn.query_row(
-            "SELECT fen, movedata, white, black FROM games WHERE id = ?",
+            "SELECT fen, movedata, annotations, white, black, result, time_control,
+                    strftime(utc_timestamp, '%Y.%m.%d'), white_rating, black_rating
+             FROM games WHERE id = ?",
             duckdb::params![id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                    r.get(8)?,
+                    r.get(9)?,
+                ))
+            },
         )
         .map_err(|e| e.to_string())?;
     let fen = fen.filter(|f| !f.trim().is_empty());
-    let moves = mainline_moves(&movedata, fen.as_deref())?;
+    let mut moves = mainline_moves(&movedata, fen.as_deref())?;
     let positions = positions_from(fen.as_deref(), &moves)?;
+    moves.truncate(positions.len().saturating_sub(1));
     let fens = positions.iter().map(fen_of).collect();
     Ok(LoadedGame {
         positions,
         fens,
+        moves,
         white: white.unwrap_or_default(),
         black: black.unwrap_or_default(),
+        result: result.unwrap_or_default(),
+        date,
+        time_control: tc.unwrap_or_default(),
+        white_elo,
+        black_elo,
+        clocks: clocks_of(&movedata, annotations.as_deref(), fen.as_deref()),
     })
 }
 
@@ -138,10 +196,9 @@ mod tests {
     #[test]
     fn player_color_ignores_case() {
         let g = LoadedGame {
-            positions: vec![],
-            fens: vec![],
             white: "Luigik28".into(),
             black: "Rivale".into(),
+            ..Default::default()
         };
         assert_eq!(g.color_of("luigik28"), Some(Color::White));
         assert_eq!(g.color_of("RIVALE"), Some(Color::Black));
