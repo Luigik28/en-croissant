@@ -1,0 +1,564 @@
+//! Piano di studi, Diagnosi punto 2 (fork): analisi Stockfish in blocco delle partite scelte.
+//!
+//! Più processi Stockfish lavorano in parallelo su partite diverse. Per ogni partita:
+//! 1. passata veloce su tutte le posizioni dopo le mosse da libro;
+//! 2. passata approfondita solo sui momenti utili alla Diagnosi (vedi `moments`);
+//! 3. le linee finiscono nell'archivio delle analisi (lo stesso di report e Coach) e la partita
+//!    in `study.db`, così un'analisi interrotta riprende saltando le partite già fatte.
+//!
+//! Il lavoro gira in background: si controlla con i comandi `study_*` (stato, pausa, annullo).
+
+mod engine;
+mod games;
+mod moments;
+mod store;
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use duckdb::DuckdbConnectionManager;
+use lazy_static::lazy_static;
+use log::{info, warn};
+use r2d2::Pool;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use shakmaty::Position;
+use specta::Type;
+
+use super::{book, cache};
+use crate::AppState;
+use engine::Worker;
+use moments::{deep_targets, eval_of};
+
+/// Hash di ogni processo Stockfish, in MB (4 processi = 256 MB, come da CLAUDE.md).
+const HASH_MB: u32 = 64;
+
+/// Una partita da analizzare.
+#[derive(Deserialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyGameRef {
+    /// Percorso del database.
+    pub db: String,
+    pub id: i32,
+    /// Nome del giocatore in quel database (per sapere quali mosse sono sue).
+    pub player: String,
+    /// Semimosse, per la barra di avanzamento.
+    pub plies: u32,
+}
+
+#[derive(Deserialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyStartRequest {
+    /// Percorso del motore.
+    pub engine: String,
+    pub workers: u32,
+    pub fast_depth: u32,
+    pub deep_depth: u32,
+    pub games: Vec<StudyGameRef>,
+}
+
+/// Stato dell'analisi in blocco, letto periodicamente dalla pagina.
+#[derive(Serialize, Debug, Clone, Default, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyJobStatus {
+    pub running: bool,
+    pub paused: bool,
+    pub finished: bool,
+    pub cancelled: bool,
+    pub games_total: u32,
+    pub games_done: u32,
+    /// Già analizzate in precedenza: saltate.
+    pub games_skipped: u32,
+    pub games_failed: u32,
+    /// Posizioni delle partite da fare e quelle già percorse (per la barra).
+    pub positions_total: u32,
+    pub positions_done: u32,
+    /// Posizioni passate davvero al motore (le altre erano libro, archivio o fine partita).
+    pub positions_analyzed: u32,
+    /// Tempo di lavoro, senza le pause.
+    pub elapsed_ms: u32,
+    /// Tempo rimanente stimato dalla velocità misurata.
+    pub eta_ms: Option<u32>,
+    pub last_error: Option<String>,
+}
+
+struct Job {
+    status: Mutex<StudyJobStatus>,
+    paused: AtomicBool,
+    cancelled: AtomicBool,
+    started: Instant,
+    /// Tempo passato in pausa (ms) e inizio della pausa in corso.
+    pause: Mutex<(u64, Option<Instant>)>,
+}
+
+impl Job {
+    fn active_ms(&self) -> u64 {
+        let (paused_ms, since) = *self.pause.lock().unwrap();
+        let current = since.map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
+        (self.started.elapsed().as_millis() as u64).saturating_sub(paused_ms + current)
+    }
+
+    fn update(&self, f: impl FnOnce(&mut StudyJobStatus)) {
+        f(&mut self.status.lock().unwrap());
+    }
+
+    /// Aspetta durante la pausa; false se l'analisi è stata annullata.
+    async fn keep_going(&self) -> bool {
+        while self.paused.load(Ordering::SeqCst) && !self.cancelled.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        !self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+lazy_static! {
+    static ref JOB: Mutex<Option<Arc<Job>>> = Mutex::new(None);
+}
+
+fn current_job() -> Option<Arc<Job>> {
+    JOB.lock().unwrap().clone()
+}
+
+/// Impostazioni del lavoro, condivise dai processi.
+struct Settings {
+    engine: PathBuf,
+    fast_depth: u32,
+    deep_depth: u32,
+    archive: PathBuf,
+    study: PathBuf,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn study_start(
+    request: StudyStartRequest,
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if current_job().is_some_and(|j| j.status.lock().unwrap().running) {
+        return Err("c'è già un'analisi in corso".into());
+    }
+    let archive = cache::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let study = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+
+    // Partite già analizzate con queste profondità: si saltano.
+    let dbs: Vec<String> = request
+        .games
+        .iter()
+        .map(|g| g.db.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let done: HashSet<(String, i32)> =
+        store::analyzed(&study, &dbs, request.fast_depth, request.deep_depth)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .collect();
+    let (skipped, todo): (Vec<_>, Vec<_>) = request
+        .games
+        .into_iter()
+        .partition(|g| done.contains(&(g.db.clone(), g.id)));
+
+    // Connessioni ai database (le stesse dell'app).
+    let mut pools: HashMap<String, Arc<Pool<DuckdbConnectionManager>>> = HashMap::new();
+    for db in &dbs {
+        let pool = crate::db::get_duckdb_pool(&state, Path::new(db)).map_err(|e| e.to_string())?;
+        pools.insert(db.clone(), pool);
+    }
+
+    let job = Arc::new(Job {
+        status: Mutex::new(StudyJobStatus {
+            running: true,
+            games_total: todo.len() as u32,
+            games_skipped: skipped.len() as u32,
+            positions_total: todo.iter().map(|g| g.plies + 1).sum(),
+            ..Default::default()
+        }),
+        paused: AtomicBool::new(false),
+        cancelled: AtomicBool::new(false),
+        started: Instant::now(),
+        pause: Mutex::new((0, None)),
+    });
+    *JOB.lock().unwrap() = Some(job.clone());
+
+    let settings = Arc::new(Settings {
+        engine: PathBuf::from(request.engine),
+        fast_depth: request.fast_depth,
+        deep_depth: request.deep_depth.max(request.fast_depth),
+        archive,
+        study,
+    });
+    let workers = request.workers.clamp(1, 8) as usize;
+    info!(
+        "Diagnosi: analisi di {} partite ({} già fatte) con {} processi, profondità {} e {}",
+        todo.len(),
+        skipped.len(),
+        workers,
+        settings.fast_depth,
+        settings.deep_depth
+    );
+    tauri::async_runtime::spawn(run_job(job, settings, pools, todo, workers));
+    Ok(())
+}
+
+async fn run_job(
+    job: Arc<Job>,
+    settings: Arc<Settings>,
+    pools: HashMap<String, Arc<Pool<DuckdbConnectionManager>>>,
+    games: Vec<StudyGameRef>,
+    workers: usize,
+) {
+    let queue = Arc::new(Mutex::new(VecDeque::from(games)));
+    let pools = Arc::new(pools);
+    let mut handles = Vec::new();
+    for _ in 0..workers {
+        let (job, settings, queue, pools) =
+            (job.clone(), settings.clone(), queue.clone(), pools.clone());
+        handles.push(tauri::async_runtime::spawn(async move {
+            let mut worker = match Worker::start(settings.engine.clone(), HASH_MB).await {
+                Ok(w) => w,
+                Err(e) => {
+                    warn!("Diagnosi: motore non avviato: {e}");
+                    job.update(|s| s.last_error = Some(format!("motore non avviato: {e}")));
+                    return;
+                }
+            };
+            loop {
+                if !job.keep_going().await {
+                    return;
+                }
+                let Some(game) = queue.lock().unwrap().pop_front() else {
+                    return;
+                };
+                let Some(pool) = pools.get(&game.db) else {
+                    continue;
+                };
+                if let Err(e) = analyze_game(&mut worker, pool, &game, &settings, &job).await {
+                    if job.cancelled.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    warn!(
+                        "Diagnosi: partita {} di {} non analizzata: {e}",
+                        game.id, game.db
+                    );
+                    job.update(|s| {
+                        s.games_failed += 1;
+                        s.last_error = Some(e);
+                    });
+                    // Il motore potrebbe essersi chiuso: se ne avvia un altro.
+                    match Worker::start(settings.engine.clone(), HASH_MB).await {
+                        Ok(w) => worker = w,
+                        Err(_) => return,
+                    }
+                }
+            }
+        }));
+    }
+    for h in handles {
+        let _ = h.await;
+    }
+    let cancelled = job.cancelled.load(Ordering::SeqCst);
+    let elapsed = job.active_ms();
+    job.update(|s| {
+        s.running = false;
+        s.paused = false;
+        s.finished = !cancelled;
+        s.cancelled = cancelled;
+        s.elapsed_ms = elapsed as u32;
+        s.eta_ms = None;
+    });
+    info!(
+        "Diagnosi: analisi {}",
+        if cancelled { "annullata" } else { "completata" }
+    );
+}
+
+/// Profondità delle linee salvate (prima linea).
+fn depth_of(lines: &Value) -> u32 {
+    lines[0]["depth"].as_u64().unwrap_or(0) as u32
+}
+
+async fn analyze_game(
+    worker: &mut Worker,
+    pool: &Arc<Pool<DuckdbConnectionManager>>,
+    game: &StudyGameRef,
+    settings: &Settings,
+    job: &Job,
+) -> Result<(), String> {
+    let loaded = games::load_game(pool, game.id)?;
+    let n = loaded.positions.len();
+    let user = loaded.color_of(&game.player);
+    let turns: Vec<_> = loaded.positions.iter().map(|p| p.turn()).collect();
+    // Le mosse da libro non si analizzano: si parte dalla posizione dopo l'ultima.
+    let start = (book::last_book_index(&loaded.fens) as usize).min(n.saturating_sub(1));
+
+    // Linee già nell'archivio (anche da report e Coach).
+    let archived = cache::load(&settings.archive, &loaded.fens).map_err(|e| e.to_string())?;
+    let mut lines: Vec<Option<Value>> = archived
+        .into_iter()
+        .map(|a| a.and_then(|(json, _)| serde_json::from_str(&json).ok()))
+        .collect();
+    lines.resize(n, None);
+
+    let mut to_save: HashMap<usize, Value> = HashMap::new();
+    let mut analyzed = 0u32;
+    let mut engine_ms = 0u64;
+    // Le posizioni del libro contano come percorse.
+    job.update(|s| s.positions_done += start as u32);
+
+    // 1. Passata veloce.
+    for k in start..n {
+        if !job.keep_going().await {
+            return Err("annullata".into());
+        }
+        let pos = &loaded.positions[k];
+        let known = lines[k]
+            .as_ref()
+            .is_some_and(|l| depth_of(l) >= settings.fast_depth);
+        if !pos.is_game_over() && !known {
+            let t = Instant::now();
+            let best = worker.analyze(pos, settings.fast_depth).await?;
+            engine_ms += t.elapsed().as_millis() as u64;
+            analyzed += 1;
+            let value = serde_json::to_value(&best).map_err(|e| e.to_string())?;
+            to_save.insert(k, value.clone());
+            lines[k] = Some(value);
+        }
+        job.update(|s| {
+            s.positions_done += 1;
+            s.positions_analyzed += u32::from(!known && !pos.is_game_over());
+        });
+    }
+
+    // 2. Passata approfondita sui momenti utili.
+    let evals: Vec<_> = lines.iter().map(|l| l.as_ref().and_then(eval_of)).collect();
+    for k in deep_targets(&evals, &turns, start, user) {
+        if !job.keep_going().await {
+            return Err("annullata".into());
+        }
+        let pos = &loaded.positions[k];
+        let deep_enough = lines[k]
+            .as_ref()
+            .is_some_and(|l| depth_of(l) >= settings.deep_depth);
+        if pos.is_game_over() || deep_enough {
+            continue;
+        }
+        let t = Instant::now();
+        let best = worker.analyze(pos, settings.deep_depth).await?;
+        engine_ms += t.elapsed().as_millis() as u64;
+        analyzed += 1;
+        let value = serde_json::to_value(&best).map_err(|e| e.to_string())?;
+        to_save.insert(k, value.clone());
+        lines[k] = Some(value);
+        job.update(|s| s.positions_analyzed += 1);
+    }
+
+    // 3. Salvataggio: archivio delle posizioni e partita analizzata.
+    let stored: Vec<cache::StoredPosition> = to_save
+        .into_iter()
+        .filter_map(|(k, value)| {
+            Some(cache::StoredPosition {
+                key: cache::position_key(&loaded.fens[k])?,
+                depth: depth_of(&value),
+                is_sacrifice: false,
+                lines: value.to_string(),
+            })
+        })
+        .collect();
+    cache::save(&settings.archive, &stored).map_err(|e| e.to_string())?;
+    store::mark_analyzed(
+        &settings.study,
+        &store::AnalyzedGame {
+            db_file: &game.db,
+            game_id: game.id,
+            player: &game.player,
+            fast_depth: settings.fast_depth,
+            deep_depth: settings.deep_depth,
+            positions: analyzed,
+            engine_ms,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let elapsed = job.active_ms();
+    job.update(|s| {
+        s.games_done += 1;
+        s.elapsed_ms = elapsed as u32;
+        let done = s.games_done + s.games_failed;
+        let remaining = s.games_total.saturating_sub(done);
+        s.eta_ms = (done > 0).then(|| (elapsed / done as u64 * remaining as u64) as u32);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn study_status() -> Option<StudyJobStatus> {
+    let job = current_job()?;
+    let elapsed = job.active_ms();
+    let mut status = job.status.lock().unwrap().clone();
+    if status.running {
+        status.elapsed_ms = elapsed as u32;
+        status.paused = job.paused.load(Ordering::SeqCst);
+    }
+    Some(status)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn study_pause(paused: bool) {
+    let Some(job) = current_job() else {
+        return;
+    };
+    let was = job.paused.swap(paused, Ordering::SeqCst);
+    let mut pause = job.pause.lock().unwrap();
+    match (was, paused) {
+        (false, true) => pause.1 = Some(Instant::now()),
+        (true, false) => {
+            if let Some(since) = pause.1.take() {
+                pause.0 += since.elapsed().as_millis() as u64;
+            }
+        }
+        _ => {}
+    }
+    drop(pause);
+    job.update(|s| s.paused = paused);
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn study_cancel() {
+    if let Some(job) = current_job() {
+        job.cancelled.store(true, Ordering::SeqCst);
+        job.paused.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Partita già analizzata (database e id).
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyGameKey {
+    pub db: String,
+    pub id: i32,
+}
+
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyAnalyzed {
+    pub games: Vec<StudyGameKey>,
+    /// Secondi di motore per posizione misurati finora (un solo processo), se ci sono dati.
+    pub seconds_per_position: Option<f64>,
+}
+
+/// Partite già analizzate con le profondità indicate, e velocità misurata, per il riepilogo.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_analyzed(
+    dbs: Vec<String>,
+    fast_depth: u32,
+    deep_depth: u32,
+    app: tauri::AppHandle,
+) -> Result<StudyAnalyzed, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let games = store::analyzed(&path, &dbs, fast_depth, deep_depth)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(db, id)| StudyGameKey { db, id })
+        .collect();
+    let seconds_per_position = store::seconds_per_position(&path).map_err(|e| e.to_string())?;
+    Ok(StudyAnalyzed {
+        games,
+        seconds_per_position,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Prova vera su una copia di un database dell'utente:
+    /// `STOCKFISH_PATH=… STUDY_DB=<copia .duckdb> STUDY_PLAYER=<username>
+    ///  cargo test real_games -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn real_games() {
+        let engine = std::env::var("STOCKFISH_PATH").expect("STOCKFISH_PATH");
+        let db = std::env::var("STUDY_DB").expect("STUDY_DB");
+        let player = std::env::var("STUDY_PLAYER").expect("STUDY_PLAYER");
+        let dir = tempfile::tempdir().unwrap();
+        let manager = DuckdbConnectionManager::file(&db).unwrap();
+        let pool = Arc::new(Pool::builder().max_size(2).build(manager).unwrap());
+        let ids: Vec<i32> = {
+            let conn = pool.get().unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM games WHERE white = ? OR black = ?
+                     ORDER BY utc_timestamp DESC LIMIT 5",
+                )
+                .unwrap();
+            stmt.query_map(duckdb::params![player, player], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let settings = Settings {
+            engine: engine.into(),
+            fast_depth: 10,
+            deep_depth: 18,
+            archive: dir.path().join("coach_analysis.db"),
+            study: dir.path().join("study.db"),
+        };
+        let job = Job {
+            status: Mutex::new(StudyJobStatus::default()),
+            paused: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            started: Instant::now(),
+            pause: Mutex::new((0, None)),
+        };
+        let mut worker = Worker::start(settings.engine.clone(), HASH_MB)
+            .await
+            .unwrap();
+        for &id in &ids {
+            let game = StudyGameRef {
+                db: db.clone(),
+                id,
+                player: player.clone(),
+                plies: 0,
+            };
+            let before = job.status.lock().unwrap().positions_analyzed;
+            let t = Instant::now();
+            analyze_game(&mut worker, &pool, &game, &settings, &job)
+                .await
+                .unwrap();
+            let loaded = games::load_game(&pool, id).unwrap();
+            let after = job.status.lock().unwrap().positions_analyzed;
+            eprintln!(
+                "partita {id}: {} posizioni, libro fino a {}, {} analisi, {:.1} s",
+                loaded.positions.len(),
+                book::last_book_index(&loaded.fens),
+                after - before,
+                t.elapsed().as_secs_f32()
+            );
+        }
+        // Tutte segnate come analizzate, velocità misurata, archivio leggibile come BestMoves[].
+        assert_eq!(
+            store::analyzed(&settings.study, std::slice::from_ref(&db), 10, 18)
+                .unwrap()
+                .len(),
+            ids.len()
+        );
+        let spp = store::seconds_per_position(&settings.study)
+            .unwrap()
+            .unwrap();
+        eprintln!("secondi di motore per analisi: {spp:.3}");
+        let loaded = games::load_game(&pool, ids[0]).unwrap();
+        let k = loaded.fens.len() - 2;
+        let row = cache::load(&settings.archive, &[loaded.fens[k].clone()]).unwrap();
+        let lines: Value = serde_json::from_str(&row[0].as_ref().unwrap().0).unwrap();
+        assert!(lines[0]["sanMoves"][0].is_string());
+        assert!(lines[0]["score"]["value"]["type"].is_string());
+    }
+}

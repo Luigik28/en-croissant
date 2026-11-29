@@ -70,12 +70,30 @@ export const DEFAULT_FILTERS: StudyFilters = {
     to: null,
 };
 
-export type StudySettings = { user: string; filters: StudyFilters };
+/** Impostazioni dell'analisi Stockfish in blocco (punto 2). */
+export type RunSettings = {
+    /** id del motore locale; vuoto = il primo disponibile. */
+    engine: string;
+    /** Processi Stockfish in parallelo, ognuno con 1 thread. */
+    workers: number;
+    fastDepth: number;
+    deepDepth: number;
+};
+
+export const DEFAULT_RUN: RunSettings = { engine: "", workers: 4, fastDepth: 10, deepDepth: 18 };
+
+export type StudySettings = { user: string; filters: StudyFilters; run?: RunSettings };
 
 export const studySettingsAtom = atomWithStorage<StudySettings>("study-settings", {
     user: "",
     filters: DEFAULT_FILTERS,
+    run: DEFAULT_RUN,
 });
+
+/** Impostazioni dell'analisi, anche se salvate da una versione precedente senza `run`. */
+export function runSettings(settings: StudySettings): RunSettings {
+    return { ...DEFAULT_RUN, ...settings.run };
+}
 
 function inRange(game: StudyGame, from: string | null, to: string | null) {
     if (!from && !to) return true;
@@ -119,10 +137,13 @@ export function speedCounts(games: StudyGame[], f: StudyFilters): Record<Speed, 
 /** Semimosse iniziali di solito da libro, che l'analisi salta. */
 const BOOK_PLIES = 10;
 /**
- * Secondi per posizione con le due passate (veloce su tutte, profonda sui momenti interessanti).
- * Valore provvisorio: va tarato con la prima analisi vera.
+ * Secondi di motore per analisi (un processo), misurati su questo Mac con Stockfish 19 su 5
+ * partite vere (profondità 10 e 18): 0,081 s. Dopo la prima analisi si usa il valore misurato
+ * davvero (da study.db).
  */
-export const SECONDS_PER_POSITION = 0.15;
+export const DEFAULT_SECONDS_PER_ANALYSIS = 0.08;
+/** Analisi per posizione: tutte nella passata veloce, circa il 20% anche in quella profonda. */
+const ANALYSES_PER_POSITION = 1.2;
 
 /** Data della partita più vecchia del gruppo ("YYYY.MM.DD"), se almeno una ha la data. */
 export function oldestDate(games: StudyGame[]): string | null {
@@ -131,9 +152,24 @@ export function oldestDate(games: StudyGame[]): string | null {
     return oldest;
 }
 
-export function estimate(games: StudyGame[]): { positions: number; seconds: number } {
+/**
+ * Posizioni da analizzare e tempo stimato con `workers` processi in parallelo.
+ * `secondsPerAnalysis` è la velocità misurata, se c'è.
+ */
+export function estimate(
+    games: StudyGame[],
+    workers = 1,
+    secondsPerAnalysis: number | null = null,
+): { positions: number; seconds: number } {
     const positions = games.reduce((n, g) => n + Math.max(0, g.plies - BOOK_PLIES), 0);
-    return { positions, seconds: Math.round(positions * SECONDS_PER_POSITION) };
+    const perAnalysis = secondsPerAnalysis ?? DEFAULT_SECONDS_PER_ANALYSIS;
+    const seconds = (positions * ANALYSES_PER_POSITION * perAnalysis) / Math.max(1, workers);
+    return { positions, seconds: Math.round(seconds) };
+}
+
+/** Chiave di una partita: database e id. */
+export function gameKey(db: string, id: number) {
+    return `${db}#${id}`;
 }
 
 // ---------------------------------------------------------------------------

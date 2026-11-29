@@ -16,26 +16,31 @@ import { DateInput } from "@mantine/dates";
 import { IconAlertCircle } from "@tabler/icons-react";
 import dayjs from "dayjs";
 import { useAtom } from "jotai";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
+import { commands, type StudyGameRef } from "@/bindings";
 import { getDatabases, type SuccessDatabaseInfo } from "@/utils/db";
+import DiagnosisRun, { formatDuration } from "./DiagnosisRun";
 import {
   estimate,
+  gameKey,
   loadUserGames,
   oldestDate,
   SPEEDS,
   type StudyFilters,
   type StudyUser,
+  runSettings,
   selectGames,
   speedCounts,
   studySettingsAtom,
   userDatabases,
 } from "./selection";
 
-// Diagnosi, punto 1 (fork): scelta delle partite da analizzare con il contatore dal vivo.
-// Le partite dell'utente si caricano una volta sola (solo data, cadenza e lunghezza); filtri,
-// conteggi e stima si ricalcolano in memoria a ogni modifica.
+// Diagnosi (fork). Punto 1: scelta delle partite da analizzare con il contatore dal vivo; le
+// partite dell'utente si caricano una volta sola (solo data, cadenza e lunghezza) e filtri,
+// conteggi e stima si ricalcolano in memoria a ogni modifica. Punto 2: sotto il riepilogo,
+// l'analisi Stockfish in blocco delle partite non ancora analizzate (DiagnosisRun).
 export default function DiagnosisSelection({ user }: { user: StudyUser }) {
   const { t, i18n } = useTranslation();
   const [settings, setSettings] = useAtom(studySettingsAtom);
@@ -52,20 +57,57 @@ export default function DiagnosisSelection({ user }: { user: StudyUser }) {
     return { sources, games: await loadUserGames(sources) };
   });
 
+  // Partite già analizzate con le profondità scelte (study.db) e velocità misurata.
+  const run = runSettings(settings);
+  const dbFiles = useMemo(() => data?.sources.map((s) => s.db.file) ?? [], [data]);
+  const { data: analyzed, mutate: refreshAnalyzed } = useSWR(
+    dbFiles.length > 0 ? ["study-analyzed", dbFiles.join("|"), run.fastDepth, run.deepDepth] : null,
+    async () => {
+      const res = await commands.studyAnalyzed(dbFiles, run.fastDepth, run.deepDepth);
+      if (res.status === "error") throw new Error(res.error);
+      return res.data;
+    },
+  );
+  const analyzedKeys = useMemo(
+    () => new Set((analyzed?.games ?? []).map((g) => gameKey(g.db, g.id))),
+    [analyzed],
+  );
+
   const games = useMemo(() => data?.games ?? [], [data]);
   const selected = useMemo(() => selectGames(games, filters), [games, filters]);
   const counts = useMemo(() => speedCounts(games, filters), [games, filters]);
-  const { positions, seconds } = estimate(selected);
+  const toAnalyze = useMemo(
+    () => selected.filter((g) => !analyzedKeys.has(gameKey(g.db, g.id))),
+    [selected, analyzedKeys],
+  );
+  // Nome del giocatore in ogni database (per sapere quali mosse sono sue).
+  const playerOf = useMemo(
+    () => new Map((data?.sources ?? []).map((s) => [s.db.file, s.username])),
+    [data],
+  );
+  const refs: StudyGameRef[] = useMemo(
+    () =>
+      toAnalyze.map((g) => ({
+        db: g.db,
+        id: g.id,
+        player: playerOf.get(g.db) ?? "",
+        plies: g.plies,
+      })),
+    [toAnalyze, playerOf],
+  );
+  const onFinished = useCallback(() => {
+    refreshAnalyzed();
+  }, [refreshAnalyzed]);
+
+  const { positions, seconds } = estimate(
+    toAnalyze,
+    run.workers,
+    analyzed?.secondsPerPosition ?? null,
+  );
   const oldest = oldestDate(selected);
   const perDb = (file: string) => games.filter((g) => g.db === file).length;
   const fmt = (n: number) => n.toLocaleString(i18n.language);
-  const duration =
-    seconds < 3600
-      ? t("Study.Selection.Minutes", { m: Math.max(1, Math.round(seconds / 60)) })
-      : t("Study.Selection.Hours", {
-          h: Math.floor(seconds / 3600),
-          m: Math.round((seconds % 3600) / 60),
-        });
+  const duration = formatDuration(seconds, t);
 
   const toDate = (d: string | null) => (d ? dayjs(d, "YYYY.MM.DD").toDate() : null);
   const fromDate = (v: unknown) => (v ? dayjs(v as string | Date).format("YYYY.MM.DD") : null);
@@ -201,14 +243,30 @@ export default function DiagnosisSelection({ user }: { user: StudyUser }) {
                   {fmt(selected.length)}
                 </Text>
                 <Text size="lg">{t("Study.Selection.Games")}</Text>
+                {selected.length > toAnalyze.length && (
+                  <Text c="teal">
+                    {t("Study.Selection.AlreadyAnalyzed", {
+                      n: fmt(selected.length - toAnalyze.length),
+                    })}
+                  </Text>
+                )}
               </Group>
               <Text c="dimmed">
-                {t("Study.Selection.Estimate", { positions: fmt(positions), time: duration })}
+                {t("Study.Selection.Estimate", {
+                  positions: fmt(positions),
+                  time: duration,
+                  workers: run.workers,
+                })}
               </Text>
               <Text size="xs" c="dimmed">
-                {t("Study.Selection.EstimateNote")}
+                {analyzed?.secondsPerPosition
+                  ? t("Study.Selection.EstimateMeasured")
+                  : t("Study.Selection.EstimateNote")}
               </Text>
             </Stack>
+
+            <Divider label={t("Study.Run.Title")} labelPosition="left" />
+            <DiagnosisRun games={refs} onFinished={onFinished} />
           </>
         )}
       </Stack>

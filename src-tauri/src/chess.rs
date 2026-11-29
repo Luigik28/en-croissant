@@ -191,7 +191,8 @@ fn invert_score(score: Score) -> Score {
     }
 }
 
-fn parse_uci_attrs(
+// Fork (Coach): visibile nel crate, la usa l'analisi in blocco del piano di studi.
+pub(crate) fn parse_uci_attrs(
     attrs: Vec<UciInfoAttribute>,
     fen: &Fen,
     moves: &[String],

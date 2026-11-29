@@ -107,7 +107,8 @@ fn duckdb_pool_key(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn get_duckdb_pool(
+// Fork (Coach): visibile nel crate, la usa l'analisi in blocco del piano di studi.
+pub(crate) fn get_duckdb_pool(
     state: &AppState,
     path: &Path,
 ) -> Result<Arc<Pool<DuckdbConnectionManager>>, Error> {

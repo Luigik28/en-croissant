@@ -46,6 +46,34 @@ async coachLineInfo(fens: string[]) : Promise<CoachLineInfo> {
 async coachCachedAnalysis(fens: string[]) : Promise<(CoachCachedAnalysis | null)[]> {
     return await TAURI_INVOKE("coach_cached_analysis", { fens });
 },
+async studyStart(request: StudyStartRequest) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_start", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async studyStatus() : Promise<StudyJobStatus | null> {
+    return await TAURI_INVOKE("study_status");
+},
+async studyPause(paused: boolean) : Promise<void> {
+    await TAURI_INVOKE("study_pause", { paused });
+},
+async studyCancel() : Promise<void> {
+    await TAURI_INVOKE("study_cancel");
+},
+/**
+ * Partite già analizzate con le profondità indicate, e velocità misurata, per il riepilogo.
+ */
+async studyAnalyzed(dbs: string[], fastDepth: number, deepDepth: number) : Promise<Result<StudyAnalyzed, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_analyzed", { dbs, fastDepth, deepDepth }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -737,6 +765,60 @@ export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
 export type SiteStatsData = { site: string; player: string; data: StatsData[] }
 export type SortDirection = "asc" | "desc"
 export type StatsData = { date: string; is_player_white: boolean; player_elo: number; result: GameOutcome; time_control: string }
+export type StudyAnalyzed = { games: StudyGameKey[]; 
+/**
+ * Secondi di motore per posizione misurati finora (un solo processo), se ci sono dati.
+ */
+secondsPerPosition: number | null }
+/**
+ * Partita già analizzata (database e id).
+ */
+export type StudyGameKey = { db: string; id: number }
+/**
+ * Una partita da analizzare.
+ */
+export type StudyGameRef = { 
+/**
+ * Percorso del database.
+ */
+db: string; id: number; 
+/**
+ * Nome del giocatore in quel database (per sapere quali mosse sono sue).
+ */
+player: string; 
+/**
+ * Semimosse, per la barra di avanzamento.
+ */
+plies: number }
+/**
+ * Stato dell'analisi in blocco, letto periodicamente dalla pagina.
+ */
+export type StudyJobStatus = { running: boolean; paused: boolean; finished: boolean; cancelled: boolean; gamesTotal: number; gamesDone: number; 
+/**
+ * Già analizzate in precedenza: saltate.
+ */
+gamesSkipped: number; gamesFailed: number; 
+/**
+ * Posizioni delle partite da fare e quelle già percorse (per la barra).
+ */
+positionsTotal: number; positionsDone: number; 
+/**
+ * Posizioni passate davvero al motore (le altre erano libro, archivio o fine partita).
+ */
+positionsAnalyzed: number; 
+/**
+ * Tempo di lavoro, senza le pause.
+ */
+elapsedMs: number; 
+/**
+ * Tempo rimanente stimato dalla velocità misurata.
+ */
+etaMs: number | null; lastError: string | null }
+export type StudyStartRequest = { 
+/**
+ * Percorso del motore.
+ */
+engine: string; workers: number; fastDepth: number; deepDepth: number; games: StudyGameRef[] }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
 export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null }

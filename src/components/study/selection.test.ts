@@ -99,13 +99,15 @@ test("conteggi per cadenza: rispettano database e date, non le cadenze scelte", 
     });
 });
 
-test("stima: semimosse senza il libro, secondi per posizione", () => {
-    const { positions, seconds } = estimate([
-        g(1, "a", null, "blitz", 60),
-        g(2, "a", null, "blitz", 6),
-    ]);
-    expect(positions).toBe(50); // 60 - 10, e la partita corta non conta
-    expect(seconds).toBeGreaterThan(0);
+test("stima: semimosse senza il libro, processi e velocità misurata", () => {
+    const games2 = [g(1, "a", null, "blitz", 60), g(2, "a", null, "blitz", 6)];
+    const one = estimate(games2);
+    expect(one.positions).toBe(50); // 60 - 10, e la partita corta non conta
+    expect(one.seconds).toBeGreaterThan(0);
+    // Con 4 processi circa un quarto del tempo.
+    expect(estimate(games2, 4).seconds).toBe(Math.round(one.seconds / 4));
+    // Velocità misurata: 50 posizioni × 1,2 analisi × 0,2 s = 12 s.
+    expect(estimate(games2, 1, 0.2).seconds).toBe(12);
 });
 
 test("utenti della sezione Utente: un nome con account Lichess e Chess.com", () => {

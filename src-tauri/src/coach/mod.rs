@@ -9,6 +9,7 @@ pub mod cache;
 pub mod facts;
 mod llm;
 pub mod prompt;
+pub mod study;
 pub mod types;
 
 use std::time::Instant;
