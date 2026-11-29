@@ -10,6 +10,7 @@ use rusqlite::{params, Connection};
 use tauri::Manager;
 
 use super::classify::{Classified, CLASSIFIER_VERSION};
+use super::report::StudyReport;
 
 const FILE_NAME: &str = "study.db";
 
@@ -71,6 +72,14 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             to_punish INTEGER NOT NULL,
             punished INTEGER,
             PRIMARY KEY (db_file, game_id, ply)
+        );
+        CREATE TABLE IF NOT EXISTS explanations (
+            aspect TEXT NOT NULL,
+            signature TEXT NOT NULL,
+            model TEXT NOT NULL,
+            text TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (aspect, signature)
         );
         CREATE TABLE IF NOT EXISTS move_themes (
             db_file TEXT NOT NULL,
@@ -196,21 +205,71 @@ pub struct DatasetSummary {
     pub by_theme: Vec<(String, String, u32)>,
 }
 
-pub fn dataset_summary(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<DatasetSummary> {
-    if !path.exists() || keys.is_empty() {
-        return Ok(DatasetSummary::default());
-    }
-    let conn = open(path)?;
+/// Connessione con la tabella temporanea `sel` riempita con le partite indicate.
+fn open_selection(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<Connection> {
+    let mut conn = open(path)?;
     conn.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS sel (db_file TEXT, game_id INTEGER);
          DELETE FROM sel;",
     )?;
+    let tx = conn.transaction()?;
     {
-        let mut stmt = conn.prepare("INSERT INTO sel (db_file, game_id) VALUES (?1, ?2)")?;
+        let mut stmt = tx.prepare("INSERT INTO sel (db_file, game_id) VALUES (?1, ?2)")?;
         for (db, id) in keys {
             stmt.execute(params![db, id])?;
         }
     }
+    tx.commit()?;
+    Ok(conn)
+}
+
+/// Rapporto di diagnosi (punto 4) sulle partite indicate.
+pub fn report(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<StudyReport> {
+    if !path.exists() || keys.is_empty() {
+        return Ok(StudyReport::default());
+    }
+    super::report::build(&open_selection(path, keys)?)
+}
+
+/// Spiegazione dell'AI già generata per un aspetto con questi dati (stessa firma).
+pub fn explanation(path: &Path, aspect: &str, signature: &str) -> rusqlite::Result<Option<String>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    use rusqlite::OptionalExtension;
+    open(path)?
+        .query_row(
+            "SELECT text FROM explanations WHERE aspect = ?1 AND signature = ?2",
+            params![aspect, signature],
+            |r| r.get(0),
+        )
+        .optional()
+}
+
+pub fn save_explanation(
+    path: &Path,
+    aspect: &str,
+    signature: &str,
+    model: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    open(path)?.execute(
+        "INSERT OR REPLACE INTO explanations (aspect, signature, model, text, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![aspect, signature, model, text, now],
+    )?;
+    Ok(())
+}
+
+pub fn dataset_summary(path: &Path, keys: &[(String, i32)]) -> rusqlite::Result<DatasetSummary> {
+    if !path.exists() || keys.is_empty() {
+        return Ok(DatasetSummary::default());
+    }
+    let conn = open_selection(path, keys)?;
     let one = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, u32>(0));
     let games = one("SELECT COUNT(*) FROM games JOIN sel USING (db_file, game_id)")?;
     let thrown =

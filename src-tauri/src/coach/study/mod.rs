@@ -11,8 +11,10 @@
 mod classify;
 mod clocks;
 mod engine;
+mod explain;
 mod games;
 mod moments;
+mod report;
 mod store;
 mod themes;
 
@@ -625,9 +627,208 @@ pub async fn study_dataset(
     })
 }
 
+/// Rapporto di diagnosi (punto 4) sulle partite indicate, con le spiegazioni dell'AI già
+/// generate per gli stessi dati (punto 5).
+#[tauri::command]
+#[specta::specta]
+pub async fn study_report(
+    games: Vec<StudyGameKey>,
+    app: tauri::AppHandle,
+) -> Result<report::StudyReport, String> {
+    let path = store::db_path(&app).ok_or("cartella dati dell'app non trovata")?;
+    let keys: Vec<(String, i32)> = games.into_iter().map(|g| (g.db, g.id)).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut report = store::report(&path, &keys).map_err(|e| e.to_string())?;
+        let n = report.overview.games;
+        for a in report.aspects.iter_mut().filter(|a| a.weakness) {
+            a.explanation = store::explanation(&path, &a.key, &explain::signature(a, n))
+                .ok()
+                .flatten();
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize, Debug, Clone, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyExplanation {
+    pub text: String,
+    pub model: String,
+    pub elapsed_ms: u32,
+}
+
+/// Spiegazione dell'AI di un punto debole (punto 5), salvata in study.db per non rigenerarla.
+#[tauri::command]
+#[specta::specta]
+pub async fn study_explain(
+    aspect: report::StudyAspect,
+    games: u32,
+    settings: crate::coach::types::CoachSettings,
+    app: tauri::AppHandle,
+) -> Result<StudyExplanation, crate::coach::types::CoachError> {
+    let prompt = explain::build_prompt(&aspect, games);
+    let start = Instant::now();
+    let text = crate::coach::llm::chat(&settings, &prompt.system, &prompt.user)
+        .await
+        .inspect_err(|e| {
+            crate::coach::log_failure(
+                "spiegazione del punto debole",
+                &settings.url,
+                &settings.model,
+                e,
+            )
+        })?;
+    let elapsed_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+    if let Some(path) = store::db_path(&app) {
+        if let Err(e) = store::save_explanation(
+            &path,
+            &aspect.key,
+            &explain::signature(&aspect, games),
+            &settings.model,
+            &text,
+        ) {
+            warn!("Diagnosi: spiegazione non salvata: {e}");
+        }
+    }
+    info!(
+        "Diagnosi: spiegato il punto debole {} con {} in {} ms",
+        aspect.key, settings.model, elapsed_ms
+    );
+    Ok(StudyExplanation {
+        text,
+        model: settings.model,
+        elapsed_ms,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rapporto vero: partite già analizzate nell'app (study.db e archivio della cartella dati,
+    /// letti senza modificarli), classificate su una copia del database, in una cartella temporanea.
+    /// `STUDY_DB=<copia .duckdb> STUDY_PLAYER=<username> STUDY_DATA_DIR=<cartella dati>
+    ///  cargo test real_report -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn real_report() {
+        let db = std::env::var("STUDY_DB").expect("STUDY_DB");
+        let player = std::env::var("STUDY_PLAYER").expect("STUDY_PLAYER");
+        let data = PathBuf::from(std::env::var("STUDY_DATA_DIR").expect("STUDY_DATA_DIR"));
+        let file_name = Path::new(&db)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let real_study = rusqlite::Connection::open_with_flags(
+            data.join("study.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let ids: Vec<i32> = {
+            let mut stmt = real_study
+                .prepare("SELECT game_id FROM analyzed_games WHERE db_file LIKE ?1")
+                .unwrap();
+            stmt.query_map([format!("%{file_name}")], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let pool = Arc::new(
+            Pool::builder()
+                .max_size(2)
+                .build(DuckdbConnectionManager::file(&db).unwrap())
+                .unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            engine: PathBuf::new(),
+            fast_depth: 0,
+            deep_depth: 0,
+            archive: data.join("coach_analysis.db"),
+            study: dir.path().join("study.db"),
+        };
+        let t = Instant::now();
+        let mut keys = Vec::new();
+        for &id in &ids {
+            let loaded = games::load_game(&pool, id).unwrap();
+            let lines: Vec<Option<Value>> = cache::load(&settings.archive, &loaded.fens)
+                .unwrap()
+                .into_iter()
+                .map(|a| a.and_then(|(json, _)| serde_json::from_str(&json).ok()))
+                .collect();
+            let game = StudyGameRef {
+                db: db.clone(),
+                id,
+                player: player.clone(),
+                plies: 0,
+            };
+            if save_classified(&settings, &game, &loaded, &lines) {
+                keys.push((db.clone(), id));
+            }
+        }
+        eprintln!(
+            "classificate {} partite su {} in {} ms",
+            keys.len(),
+            ids.len(),
+            t.elapsed().as_millis()
+        );
+        let t = Instant::now();
+        let r = store::report(&settings.study, &keys).unwrap();
+        eprintln!(
+            "rapporto in {} ms: {:?}",
+            t.elapsed().as_millis(),
+            r.overview
+        );
+        for a in r.aspects.iter().take(15) {
+            eprintln!(
+                "{} {:<32} occasioni {:>5} errori {:>4} costo {:>7.0} confronto {:?}",
+                if a.weakness { "*" } else { " " },
+                a.key,
+                a.occasions,
+                a.errors,
+                a.cost,
+                a.baseline.map(|b| (b * 1000.0).round() / 10.0)
+            );
+        }
+        if let Some(w) = r.aspects.iter().find(|a| a.weakness) {
+            eprintln!(
+                "\n--- prompt del primo punto debole ---\n{}",
+                explain::build_prompt(w, r.overview.games).user
+            );
+        }
+        // Con STUDY_LLM_URL e STUDY_LLM_MODEL: spiegazione dei primi tre punti deboli.
+        if let (Ok(url), Ok(model)) = (
+            std::env::var("STUDY_LLM_URL"),
+            std::env::var("STUDY_LLM_MODEL"),
+        ) {
+            let settings = crate::coach::types::CoachSettings {
+                url,
+                model,
+                temperature: 0.3,
+                max_tokens: 400,
+                api_key: None,
+                reasoning_effort: Some("none".into()),
+                share_player_names: false,
+            };
+            for w in r.aspects.iter().filter(|a| a.weakness).take(3) {
+                let p = explain::build_prompt(w, r.overview.games);
+                let t = Instant::now();
+                match crate::coach::llm::chat(&settings, &p.system, &p.user).await {
+                    Ok(text) => eprintln!(
+                        "\n=== {} ({:.1} s, {} parole)\n{text}",
+                        w.key,
+                        t.elapsed().as_secs_f32(),
+                        text.split_whitespace().count()
+                    ),
+                    Err(e) => eprintln!("\n=== {}: errore {e:?}", w.key),
+                }
+            }
+        }
+        assert!(!keys.is_empty());
+    }
 
     /// Prova vera su una copia di un database dell'utente:
     /// `STOCKFISH_PATH=… STUDY_DB=<copia .duckdb> STUDY_PLAYER=<username>

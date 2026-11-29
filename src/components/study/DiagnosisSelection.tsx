@@ -22,6 +22,7 @@ import useSWR from "swr";
 import { commands, type StudyGameKey, type StudyGameRef } from "@/bindings";
 import { getDatabases, type SuccessDatabaseInfo } from "@/utils/db";
 import DiagnosisDataset from "./DiagnosisDataset";
+import DiagnosisReport from "./DiagnosisReport";
 import DiagnosisRun, { formatDuration } from "./DiagnosisRun";
 import {
   estimate,
@@ -308,6 +309,8 @@ export default function DiagnosisSelection({ user }: { user: StudyUser }) {
 
             <Divider label={t("Study.Run.Title")} labelPosition="left" />
             <DiagnosisRun games={refs} onFinished={onFinished} />
+
+            <DiagnosisReport games={datasetGames} playerOf={playerOf} />
 
             <DiagnosisDataset games={datasetGames} classifying={classifying} />
           </>

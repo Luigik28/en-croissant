@@ -94,6 +94,29 @@ async studyDataset(games: StudyGameKey[]) : Promise<Result<StudyDataset, string>
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Rapporto di diagnosi (punto 4) sulle partite indicate, con le spiegazioni dell'AI già
+ * generate per gli stessi dati (punto 5).
+ */
+async studyReport(games: StudyGameKey[]) : Promise<Result<StudyReport, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_report", { games }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Spiegazione dell'AI di un punto debole (punto 5), salvata in study.db per non rigenerarla.
+ */
+async studyExplain(aspect: StudyAspect, games: number, settings: CoachSettings) : Promise<Result<StudyExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("study_explain", { aspect, games, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -794,11 +817,43 @@ secondsPerPosition: number | null;
  * Partite già classificate con le regole attuali (dataset della Diagnosi).
  */
 classified: StudyGameKey[] }
+export type StudyAspect = { 
+/**
+ * Chiave unica, per esempio "missed:fork" o "opening:Italian Game".
+ */
+key: string; 
+/**
+ * "missed", "allowed", "unpunished", "time", "conversion", "defense", "phase", "endgame",
+ * "opening".
+ */
+family: string; 
+/**
+ * Tema, fase, tipo di finale o apertura, secondo la famiglia.
+ */
+arg: string | null; occasions: number; errors: number; 
+/**
+ * Probabilità di vittoria persa in totale negli errori (punti, 100 = una partita).
+ */
+cost: number; 
+/**
+ * Tasso di errore altrove, per confronto (0-1), se ha senso.
+ */
+baseline: number | null; weakness: boolean; examples: StudyExample[]; 
+/**
+ * Solo per la conversione: partite con il vantaggio buttato.
+ */
+thrownGames?: number | null; 
+/**
+ * Spiegazione dell'AI già generata per questi dati (punto 5), se c'è.
+ */
+explanation?: string | null }
 export type StudyCount = { key: string; count: number }
 /**
  * Conteggi del dataset per le partite indicate (riquadro di controllo della Diagnosi).
  */
 export type StudyDataset = { games: number; moves: number; errors: number; thrown: number; byCategory: StudyCount[]; byTheme: StudyThemeCount[] }
+export type StudyExample = { db: string; gameId: number; ply: number; san: string; bestSan: string | null; loss: number; date: string | null; opening: string | null; phase: string; situation: string; clock: number | null }
+export type StudyExplanation = { text: string; model: string; elapsedMs: number }
 /**
  * Partita già analizzata (database e id).
  */
@@ -843,6 +898,12 @@ elapsedMs: number;
  * Tempo rimanente stimato dalla velocità misurata.
  */
 etaMs: number | null; lastError: string | null }
+export type StudyOverview = { games: number; wins: number; draws: number; losses: number; thrown: number; moves: number; errors: number; cost: number }
+export type StudyReport = { overview: StudyOverview; 
+/**
+ * Tutti gli aspetti con abbastanza dati, ordinati per costo (i punti deboli hanno `weakness`).
+ */
+aspects: StudyAspect[] }
 export type StudyStartRequest = { 
 /**
  * Percorso del motore.
