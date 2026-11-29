@@ -8,6 +8,7 @@ import {
   IconDatabase,
   IconFiles,
   IconSettings,
+  IconSparkles,
   IconUser,
 } from "@tabler/icons-react";
 import { Link, useMatchRoute } from "@tanstack/react-router";
@@ -40,6 +41,8 @@ function NavbarLink({ url, icon: Icon, label }: NavbarLinkProps) {
 
 const linksdata = [
   { icon: IconChess, label: "Board", url: "/" },
+  // Fork (Coach): piano di studi personalizzato, con la stessa icona della scheda Coach.
+  { icon: IconSparkles, label: "Study", url: "/study" },
   { icon: IconUser, label: "User", url: "/accounts" },
   { icon: IconFiles, label: "Files", url: "/files" },
   {
