@@ -210,6 +210,8 @@ export type CoachJob = {
     coachError?: CoachError;
     /** Secondi di attesa per il limite di richieste del servizio cloud. */
     waitSeconds?: number;
+    /** Da dove vengono le linee di Stockfish: report appena fatto o archivio delle analisi. */
+    engineSource?: "report" | "archive";
 };
 
 export const coachJobFamily = atomFamily((_tab: string) => atom<CoachJob | null>(null));
@@ -618,11 +620,19 @@ async function withRateLimitRetry<T>(
  * mosse da libro). Va chiamata quando la partita è già analizzata: dopo il report, oppure con
  * tutte le posizioni nell'archivio (vedi `needsReport`). Aggiorna `coachJobFamily(tab)` man mano.
  */
-export async function explainGame(ctx: ExplainContext) {
+/** `afterReport`: il report è stato appena fatto (altrimenti le linee sono nell'archivio). */
+export async function explainGame(ctx: ExplainContext, afterReport = false) {
     const jobAtom = coachJobFamily(ctx.tab);
     const setJob = (job: CoachJob) => getDefaultStore().set(jobAtom, job);
     const cancelled = () => isCancelled(ctx.tab);
-    let job: CoachJob = { running: true, phase: "explain", done: 0, total: 0, keyMoves: [] };
+    let job: CoachJob = {
+        running: true,
+        phase: "explain",
+        done: 0,
+        total: 0,
+        keyMoves: [],
+        engineSource: afterReport ? "report" : "archive",
+    };
     setJob(job);
 
     let nodes = mainline(ctx.store.getState().root);

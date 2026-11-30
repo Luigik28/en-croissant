@@ -11,6 +11,7 @@ import {
   Paper,
   Progress,
   ScrollArea,
+  Select,
   Stack,
   Text,
   Tooltip,
@@ -31,6 +32,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import ReportModal, { reportSettingsAtom } from "@/components/panels/analysis/ReportModal";
+import { useProgress } from "@/hooks/useProgress";
 import { activeTabAtom, enginesAtom, sessionsAtom } from "@/state/atoms";
 import { ANNOTATION_INFO, type Annotation, isBasicAnnotation } from "@/utils/annotation";
 import { getMainLine } from "@/utils/chess";
@@ -39,6 +41,8 @@ import { getNodeAtPath } from "@/utils/treeReducer";
 import CoachSettings from "./CoachSettings";
 import { CATEGORY_INFO, isNewCategory, useMoveCategory } from "./moveCategory";
 import {
+  aiList,
+  type CoachJob,
   cancelJob,
   coachConfigAtom,
   coachErrorMessage,
@@ -53,6 +57,7 @@ import {
   needsReport,
   pickEngine,
   resetCancel,
+  setDefaultAi,
   userColor,
 } from "./coach";
 
@@ -76,9 +81,11 @@ function CoachPanel() {
   const node = getNodeAtPath(root, position);
 
   const tab = useAtomValue(activeTabAtom) ?? "";
-  const config = useAtomValue(coachConfigAtom);
-  // L'AI predefinita, scelta con la stellina nella pagina "Intelligenza artificiale".
+  const [config, setConfig] = useAtom(coachConfigAtom);
+  // L'AI predefinita, scelta con la stellina nella pagina "Intelligenza artificiale" o con il
+  // menu in alto in questa scheda (è la stessa impostazione: vale anche per il piano di studi).
   const ai = defaultAi(config);
+  const { ais } = aiList(config);
   const engines = useAtomValue(enginesAtom);
   const sessions = useAtomValue(sessionsAtom);
   const [job, setJob] = useAtom(coachJobFamily(tab));
@@ -133,7 +140,7 @@ function CoachPanel() {
         setReportOpen(true);
         return;
       }
-      await explainGame(ctx);
+      await explainGame(ctx, afterReport);
     } catch (e) {
       setJob({
         running: false,
@@ -196,11 +203,28 @@ function CoachPanel() {
         }}
       />
       <Stack p="md" gap="sm">
-        {/* Intestazione con le impostazioni */}
+        {/* Intestazione: AI usata dal Coach (tra quelle salvate) e impostazioni */}
         <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" c="dimmed" truncate>
-            {ai ? `${ai.name}${ai.model ? ` · ${ai.model}` : ""}` : ""}
-          </Text>
+          {ais.length > 0 ? (
+            <Tooltip label={t("Coach.AiSelectHint")} openDelay={500} multiline w={260}>
+              <Select
+                size="xs"
+                flex={1}
+                aria-label={t("Coach.AiSelect")}
+                data={ais.map((a) => ({
+                  value: a.id,
+                  label: a.model ? `${a.name} · ${a.model}` : a.name,
+                }))}
+                value={ai?.id ?? null}
+                onChange={(id) => id && setConfig((c) => setDefaultAi(c, id))}
+                allowDeselect={false}
+                // Durante un'analisi l'AI non cambia: il lavoro in corso usa quella di partenza.
+                disabled={jobRunning || reportInProgress || single.loading}
+              />
+            </Tooltip>
+          ) : (
+            <span />
+          )}
           <Tooltip label={t("Coach.Settings.Title")}>
             <ActionIcon variant="subtle" onClick={() => setShowSettings((v) => !v)}>
               <IconSettings size="1rem" />
@@ -337,26 +361,13 @@ function CoachPanel() {
 
         {job && (
           <Stack gap="xs">
-            {job.phase === "engine" && (
-              <Group gap="xs">
-                <Loader size="xs" />
-                <Text size="sm" c="dimmed">
-                  {t("Coach.Phase.Engine")}
-                </Text>
-              </Group>
+            {(job.phase === "engine" || job.phase === "explain") && (
+              <JobProgress tab={tab} job={job} />
             )}
-            {job.phase === "explain" && (
-              <>
-                <Text size="sm" c="dimmed">
-                  {t("Coach.Phase.Explain", { done: job.done, total: job.total })}
-                </Text>
-                {job.waitSeconds !== undefined && (
-                  <Text size="sm" c="yellow">
-                    {t("Coach.Phase.Waiting", { seconds: job.waitSeconds })}
-                  </Text>
-                )}
-                <Progress value={job.total ? (job.done / job.total) * 100 : 0} size="sm" />
-              </>
+            {job.phase === "explain" && job.waitSeconds !== undefined && (
+              <Text size="sm" c="yellow">
+                {t("Coach.Phase.Waiting", { seconds: job.waitSeconds })}
+              </Text>
             )}
             {job.phase === "done" && (
               <Text size="sm" c="dimmed">
@@ -414,6 +425,51 @@ function CoachPanel() {
         )}
       </Stack>
     </ScrollArea>
+  );
+}
+
+// Avanzamento di "Analizza tutta la partita": l'analisi di Stockfish (lo stesso avanzamento della
+// scheda Report, id `report_<scheda>`) e le spiegazioni dell'AI.
+function JobProgress({ tab, job }: { tab: string; job: CoachJob }) {
+  const { t } = useTranslation();
+  const { progress } = useProgress(`report_${tab}`);
+  const engineRunning = job.phase === "engine";
+  const engineLabel = engineRunning
+    ? `${Math.round(progress)}%`
+    : job.engineSource === "archive"
+      ? t("Coach.Progress.Archive")
+      : "100%";
+  const aiLabel = engineRunning
+    ? t("Coach.Progress.Waiting")
+    : t("Coach.Progress.Count", { done: job.done, total: job.total });
+
+  return (
+    <Stack gap={4}>
+      <Group justify="space-between" wrap="nowrap">
+        <Group gap={6} wrap="nowrap">
+          {engineRunning && <Loader size={12} />}
+          <Text size="xs" c="dimmed">
+            {t("Coach.Progress.Engine")}
+          </Text>
+        </Group>
+        <Text size="xs" c="dimmed">
+          {engineLabel}
+        </Text>
+      </Group>
+      <Progress value={engineRunning ? progress : 100} size="sm" />
+      <Group justify="space-between" wrap="nowrap" mt={4}>
+        <Group gap={6} wrap="nowrap">
+          {!engineRunning && <Loader size={12} />}
+          <Text size="xs" c="dimmed">
+            {t("Coach.Progress.Ai")}
+          </Text>
+        </Group>
+        <Text size="xs" c="dimmed">
+          {aiLabel}
+        </Text>
+      </Group>
+      <Progress value={job.total ? (job.done / job.total) * 100 : 0} size="sm" color="teal" />
+    </Stack>
   );
 }
 
