@@ -10,6 +10,8 @@
 
 mod classify;
 mod clocks;
+#[cfg(test)]
+mod dataset;
 mod engine;
 mod exercises;
 mod explain;
