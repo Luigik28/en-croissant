@@ -34,6 +34,7 @@ import {
   PROVIDER_IDS,
   PROVIDERS,
   type ProviderId,
+  providerLabel,
 } from "@/components/panels/coach/providers";
 import { Route } from "@/routes/ai";
 import AiSettingsPanel from "./AiSettingsPanel";
@@ -58,7 +59,7 @@ export default function AiPage() {
   };
   const selectedAi = ais.find((a) => a.id === selected);
 
-  const label = (id: ProviderId) => PROVIDERS[id].label || t("Coach.Settings.Custom");
+  const label = (id: ProviderId) => providerLabel(id, t);
   const group = (g: "local" | "cloud" | "other") =>
     PROVIDER_IDS.filter((id) => PROVIDERS[id].group === g).map((id) => ({
       value: id,
@@ -127,7 +128,12 @@ export default function AiPage() {
                       />
                     }
                     stats={[
-                      { label: t("Ai.Model"), value: ai.model || t("Ai.NoModel") },
+                      {
+                        label: t("Ai.Model"),
+                        value:
+                          ai.model ||
+                          (ai.type === "builtin" ? t("Ai.Builtin.NotDownloaded") : t("Ai.NoModel")),
+                      },
                       {
                         label: t("Ai.Type"),
                         value: isLocalUrl(ai.url) ? t("Ai.Local") : t("Ai.Cloud"),
@@ -199,9 +205,10 @@ function AiCardHeader({
   makeDefault: () => void;
 }) {
   const { t } = useTranslation();
-  let host = ai.url;
+  // Sotto il nome: l'indirizzo del server, o "nell'app" per l'AI integrata.
+  let host = ai.type === "builtin" ? t("Ai.Builtin.Where") : ai.url;
   try {
-    host = new URL(ai.url).host;
+    if (ai.type !== "builtin") host = new URL(ai.url).host;
   } catch {}
   return (
     <Group wrap="nowrap" justify="space-between" align="flex-start">

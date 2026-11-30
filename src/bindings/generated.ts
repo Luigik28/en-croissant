@@ -46,6 +46,40 @@ async coachLineInfo(fens: string[]) : Promise<CoachLineInfo> {
 async coachCachedAnalysis(fens: string[]) : Promise<(CoachCachedAnalysis | null)[]> {
     return await TAURI_INVOKE("coach_cached_analysis", { fens });
 },
+async localAiStatus() : Promise<Result<LocalAiStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("local_ai_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Scarica quello che manca (programma e/o modello), con l'avanzamento negli eventi
+ * `progressEvent` (id `local_ai_download`).
+ */
+async localAiDownload() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("local_ai_download") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async localAiCancel() : Promise<void> {
+    await TAURI_INVOKE("local_ai_cancel");
+},
+/**
+ * Chiude il server ed elimina programma e modello.
+ */
+async localAiDelete() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("local_ai_delete") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async studyStart(request: StudyStartRequest) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("study_start", { request }) };
@@ -768,7 +802,11 @@ export type CoachError =
 /**
  * Dati della posizione non validi.
  */
-{ kind: "InvalidInput"; detail: string }
+{ kind: "InvalidInput"; detail: string } | 
+/**
+ * AI integrata non ancora scaricata (o non disponibile su questo sistema, nel dettaglio).
+ */
+{ kind: "NotInstalled"; detail: string }
 export type CoachExplanation = { text: string; model: string; elapsedMs: number; 
 /**
  * Il messaggio inviato al modello, per controllare quali dati ha ricevuto.
@@ -911,6 +949,23 @@ moves: number; errors: number; cost: number;
  * Tasso di errore nelle altre posizioni (0-1).
  */
 baseline: number | null; weak: boolean; examples: StudyExample[]; knowledge: string | null; note: string | null; explanation?: string | null }
+export type LocalAiStatus = { 
+/**
+ * Falso se per questo sistema non c'è il programma (per ora solo Mac Apple Silicon).
+ */
+supported: boolean; 
+/**
+ * Programma e modello scaricati e verificati.
+ */
+installed: boolean; model: string; 
+/**
+ * Byte ancora da scaricare.
+ */
+downloadBytes: number; 
+/**
+ * Spazio occupato su disco.
+ */
+diskBytes: number; running: boolean; downloading: boolean }
 export type MoveAnalysis = { best: BestMoves[]; novelty: boolean; is_sacrifice: boolean }
 export type NormalizedGame = { id: number; fen: string; event: string; site: string; date?: string | null; time?: string | null; round?: string | null; white: string; white_elo?: number | null; black: string; black_elo?: number | null; result: Outcome; ply_count?: number | null; moves: string; time_control?: string | null; other?: Partial<{ [key in string]: string }> | null }
 export type OpeningBookConfig = { path: string; maxPly?: bigint }

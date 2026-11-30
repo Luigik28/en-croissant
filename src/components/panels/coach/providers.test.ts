@@ -12,13 +12,16 @@ import {
     setDefaultAi,
     updateAi,
 } from "./coach";
-import { isLocalUrl, pickModel, visibleModels } from "./providers";
+import { BUILTIN_URL, isLocalUrl, pickModel, visibleModels } from "./providers";
 
 test("i nomi dei giocatori vanno solo ai server sul computer", () => {
     expect(isLocalUrl("http://localhost:1234/v1")).toBe(true);
     expect(isLocalUrl("http://127.0.0.1:11434/v1")).toBe(true);
     expect(isLocalUrl("https://api.groq.com/openai/v1")).toBe(false);
     expect(isLocalUrl("non un indirizzo")).toBe(false);
+    // L'AI integrata gira sul computer, ma è allenata senza nomi e non li riceve.
+    expect(isLocalUrl(BUILTIN_URL)).toBe(true);
+    expect(aiSettings(newAi("builtin", "AI integrata")).sharePlayerNames).toBe(false);
 });
 
 test("scelta del modello dopo la verifica", () => {

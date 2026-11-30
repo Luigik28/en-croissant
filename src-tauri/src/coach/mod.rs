@@ -6,8 +6,10 @@
 
 mod book;
 pub mod cache;
+pub mod check;
 pub mod facts;
 mod llm;
+pub mod local;
 pub mod prompt;
 pub mod study;
 pub mod types;

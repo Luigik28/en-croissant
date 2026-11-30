@@ -2,6 +2,7 @@
 // l'API OpenAI (`/chat/completions`, `/models`). Le chiamate partono dal backend Rust.
 
 export type ProviderId =
+    | "builtin"
     | "lmstudio"
     | "ollama"
     | "gemini"
@@ -11,7 +12,7 @@ export type ProviderId =
     | "custom";
 
 export type ProviderPreset = {
-    /** Nome mostrato; per "custom" si usa la traduzione. */
+    /** Nome mostrato; vuoto = si usa la traduzione (`providerLabel`). */
     label: string;
     group: "local" | "cloud" | "other";
     url: string;
@@ -34,6 +35,7 @@ export type ProviderPreset = {
 };
 
 export const PROVIDER_IDS: ProviderId[] = [
+    "builtin",
     "lmstudio",
     "ollama",
     "gemini",
@@ -43,7 +45,20 @@ export const PROVIDER_IDS: ProviderId[] = [
     "custom",
 ];
 
+/** Indirizzo dell'AI integrata (fork): non è un server, il backend Rust lo riconosce e avvia
+ *  da sé llama-server con il modello scaricato dalla pagina Intelligenza artificiale. */
+export const BUILTIN_URL = "builtin://ai";
+
 export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
+    builtin: {
+        label: "",
+        group: "local",
+        url: BUILTIN_URL,
+        // Il modello è quello scaricato: il nome arriva dal backend.
+        model: "",
+        needsKey: false,
+        maxTokens: 400,
+    },
     lmstudio: {
         label: "LM Studio",
         group: "local",
@@ -119,8 +134,16 @@ export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
 /** Impostazioni salvate per un fornitore. */
 export type ProviderSettings = { url: string; model: string; apiKey: string };
 
-/** Server sul computer stesso: solo a questi si inviano i nomi dei giocatori. */
+/** Nome del fornitore da mostrare: AI integrata e personalizzato hanno un nome tradotto. */
+export function providerLabel(id: ProviderId, t: (key: string) => string): string {
+    if (PROVIDERS[id].label) return PROVIDERS[id].label;
+    return id === "builtin" ? t("Ai.Builtin.Name") : t("Coach.Settings.Custom");
+}
+
+/** Server sul computer stesso (compresa l'AI integrata): solo a questi si inviano i nomi dei
+ *  giocatori. */
 export function isLocalUrl(url: string): boolean {
+    if (url.trim() === BUILTIN_URL) return true;
     try {
         const host = new URL(url.trim()).hostname;
         return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(host);

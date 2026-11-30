@@ -132,6 +132,10 @@ fn main() {
             coach::coach_list_models,
             coach::coach_line_info,
             coach::coach_cached_analysis,
+            coach::local::local_ai_status,
+            coach::local::local_ai_download,
+            coach::local::local_ai_cancel,
+            coach::local::local_ai_delete,
             coach::study::study_start,
             coach::study::study_status,
             coach::study::study_pause,
@@ -314,6 +318,12 @@ fn main() {
 
             specta_builder.mount_events(app);
 
+            // Fork: cartella dell'AI integrata (modello e llama-server scaricati dalla pagina AI).
+            match app.path().app_data_dir() {
+                Ok(dir) => coach::local::init(dir),
+                Err(e) => log::warn!("AI integrata: cartella dati non trovata: {e}"),
+            }
+
             #[cfg(target_os = "linux")]
             {
                 let sound_dir = app
@@ -341,6 +351,8 @@ fn main() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
+                // Fork: chiude il server dell'AI integrata, se acceso.
+                coach::local::shutdown();
                 let state = app.state::<AppState>();
                 for entry in state.engine_processes.iter() {
                     if let Ok(mut process) = entry.value().try_lock() {

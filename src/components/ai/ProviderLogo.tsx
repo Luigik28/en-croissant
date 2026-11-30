@@ -1,5 +1,5 @@
 import { Center } from "@mantine/core";
-import { IconCloud, IconDeviceDesktop, IconPlug } from "@tabler/icons-react";
+import { IconChessKnight, IconCloud, IconDeviceDesktop, IconPlug } from "@tabler/icons-react";
 import { isLocalUrl, type ProviderId } from "@/components/panels/coach/providers";
 
 // Loghi dei fornitori di AI (fork), per la pagina "Intelligenza artificiale".
@@ -36,7 +36,8 @@ const LOGOS: Partial<Record<ProviderId, Logo>> = {
   },
 };
 
-/** Logo del fornitore, oppure un'icona generica: spina (personalizzato), computer o nuvola. */
+/** Logo del fornitore, oppure un'icona generica: cavallo (AI integrata), spina (personalizzato),
+ *  computer o nuvola. */
 export default function ProviderLogo({
   type,
   url,
@@ -49,7 +50,13 @@ export default function ProviderLogo({
   const logo = LOGOS[type];
   if (!logo) {
     const Icon =
-      type === "custom" ? IconPlug : url && isLocalUrl(url) ? IconDeviceDesktop : IconCloud;
+      type === "builtin"
+        ? IconChessKnight
+        : type === "custom"
+          ? IconPlug
+          : url && isLocalUrl(url)
+            ? IconDeviceDesktop
+            : IconCloud;
     return <Icon size={size} stroke={1.5} style={{ flexShrink: 0 }} />;
   }
   // I loghi riempiono tutto il riquadro, le icone di Tabler no: un po' più piccoli per uniformità.

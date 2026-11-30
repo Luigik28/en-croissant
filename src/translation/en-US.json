@@ -1029,6 +1029,21 @@
     "TimeControl.Classical": "Classical",
     "TimeControl.Correspondence": "Correspondence",
     "TimeControl.Rapid": "Rapid",
-    "TimeControl.UltraBullet": "UltraBullet"
+    "TimeControl.UltraBullet": "UltraBullet",
+    "Ai.Builtin.Name": "Built-in AI (chess)",
+    "Ai.Builtin.Where": "Inside the app",
+    "Ai.Builtin.Section": "Model",
+    "Ai.Builtin.Ready": "Ready",
+    "Ai.Builtin.NotDownloaded": "Not downloaded",
+    "Ai.Builtin.Running": "Running",
+    "Ai.Builtin.InstalledHint": "Downloaded, uses {{size}}. It starts by itself on the first request and stops after 5 minutes without requests.",
+    "Ai.Builtin.DownloadHint": "The model and its runtime are downloaded once ({{size}}). After that it works offline, without LM Studio. It is small and fast, but less accurate than a large model such as Gemma 12B.",
+    "Ai.Builtin.Download": "Download ({{size}})",
+    "Ai.Builtin.Delete": "Delete the model",
+    "Ai.Builtin.Cancel": "Cancel",
+    "Ai.Builtin.DownloadFailed": "Download failed: {{detail}}",
+    "Ai.Builtin.Unsupported": "The built-in AI is currently available only on Macs with Apple Silicon.",
+    "Coach.Provider.builtin": "Free and private, nothing else to install: a small model that runs inside the app. Faster and lighter than Gemma 12B in LM Studio, but less accurate.",
+    "Coach.Error.NotInstalled": "The built-in AI is not downloaded yet: download it from the Artificial intelligence page."
   }
 }

@@ -103,11 +103,51 @@ pub fn clean_text(text: &str) -> String {
         .to_string()
 }
 
+/// Risposta del modello al prompt. Per l'AI integrata (fork) prima si assicura che il suo server
+/// sia acceso; finché la richiesta è in corso il server non si chiude per inattività.
 pub async fn chat(
     settings: &CoachSettings,
     system: &str,
     user: &str,
 ) -> Result<String, CoachError> {
+    if !super::local::is_builtin(&settings.url) {
+        return chat_at(settings, system, user).await;
+    }
+    let (lease, model) = super::local::lease().await?;
+    let builtin = CoachSettings {
+        url: lease.base.clone(),
+        model,
+        api_key: Some(lease.key.clone()),
+        reasoning_effort: None,
+        ..settings.clone()
+    };
+    let ask = || async {
+        chat_at(&builtin, system, user).await.map_err(|e| match e {
+            // Il server è sul computer: "non risponde" vuol dire che si è chiuso.
+            CoachError::Unreachable(_) => {
+                CoachError::Server("l'AI integrata si è chiusa durante la risposta".to_string())
+            }
+            e => e,
+        })
+    };
+    // Un modello piccolo sbaglia più spesso: se la risposta cita mosse, case o numeri che non
+    // sono nei dati, o gira in tondo, si riprova una volta e si tiene la migliore.
+    let first = ask().await?;
+    let first_bad = super::check::badness(user, &first);
+    if first_bad == 0.0 {
+        return Ok(first);
+    }
+    warn!(
+        "AI integrata: risposta da rifare ({:?})",
+        super::check::check(user, &first)
+    );
+    match ask().await {
+        Ok(second) if super::check::badness(user, &second) < first_bad => Ok(second),
+        _ => Ok(first),
+    }
+}
+
+async fn chat_at(settings: &CoachSettings, system: &str, user: &str) -> Result<String, CoachError> {
     let base = base_url(&settings.url);
     if settings.model.trim().is_empty() {
         return Err(CoachError::InvalidInput(
@@ -230,6 +270,9 @@ pub async fn list_models(
     api_key: Option<&str>,
     key_check_path: Option<&str>,
 ) -> Result<Vec<String>, CoachError> {
+    if super::local::is_builtin(url) {
+        return super::local::models();
+    }
     let base = base_url(url);
     if let Some(path) = key_check_path {
         get_checked(&base, path, api_key).await?;

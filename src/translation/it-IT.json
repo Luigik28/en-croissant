@@ -979,6 +979,21 @@
     "TimeControl.Classical": "Standard",
     "TimeControl.Correspondence": "Corrispondenza",
     "TimeControl.Rapid": "Rapid",
-    "TimeControl.UltraBullet": "UltraBullet"
+    "TimeControl.UltraBullet": "UltraBullet",
+    "Ai.Builtin.Name": "AI integrata (scacchi)",
+    "Ai.Builtin.Where": "Nell'app",
+    "Ai.Builtin.Section": "Modello",
+    "Ai.Builtin.Ready": "Pronta",
+    "Ai.Builtin.NotDownloaded": "Da scaricare",
+    "Ai.Builtin.Running": "In esecuzione",
+    "Ai.Builtin.InstalledHint": "Scaricata, occupa {{size}}. Si avvia da sola alla prima richiesta e si chiude dopo 5 minuti senza richieste.",
+    "Ai.Builtin.DownloadHint": "Modello e programma si scaricano una volta sola ({{size}}). Poi funziona senza internet e senza LM Studio. È piccola e veloce, ma meno precisa di un modello grande come Gemma 12B.",
+    "Ai.Builtin.Download": "Scarica ({{size}})",
+    "Ai.Builtin.Delete": "Elimina il modello",
+    "Ai.Builtin.Cancel": "Annulla",
+    "Ai.Builtin.DownloadFailed": "Scaricamento non riuscito: {{detail}}",
+    "Ai.Builtin.Unsupported": "L'AI integrata per ora è disponibile solo sui Mac con Apple Silicon.",
+    "Coach.Provider.builtin": "Gratis e privato, senza installare altro: un modello piccolo che gira dentro l'app. Più veloce e leggero di Gemma 12B in LM Studio, ma meno preciso.",
+    "Coach.Error.NotInstalled": "L'AI integrata non è ancora scaricata: scaricala dalla pagina Intelligenza artificiale."
   }
 }

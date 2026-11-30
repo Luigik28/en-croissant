@@ -169,8 +169,10 @@ export function aiSettings(ai: AiEntry): CoachSettings {
         maxTokens: preset.maxTokens,
         apiKey: ai.apiKey.trim() || null,
         reasoningEffort: preset.reasoningEffort ?? null,
-        // I nomi dei giocatori restano sul computer: si inviano solo ai server locali.
-        sharePlayerNames: isLocalUrl(ai.url),
+        // I nomi dei giocatori restano sul computer: si inviano solo ai server locali. L'AI
+        // integrata è allenata su prompt senza nomi: non li riceve, così i dati sono quelli
+        // dell'allenamento.
+        sharePlayerNames: isLocalUrl(ai.url) && ai.type !== "builtin",
     };
 }
 
@@ -310,6 +312,8 @@ export function coachErrorMessage(e: CoachError, t: TFunction): string {
             return t("Coach.Error.BadResponse", { detail: e.detail });
         case "InvalidInput":
             return t("Coach.Error.InvalidInput", { detail: e.detail });
+        case "NotInstalled":
+            return e.detail ? t("Ai.Builtin.Unsupported") : t("Coach.Error.NotInstalled");
         case "Unauthorized":
             return t("Coach.Error.Unauthorized", { detail: e.detail });
         case "RateLimited":

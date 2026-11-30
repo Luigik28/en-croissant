@@ -21,12 +21,15 @@ import {
   isLocalUrl,
   PROVIDERS,
   pickModel,
+  providerLabel,
   visibleModels,
 } from "@/components/panels/coach/providers";
+import BuiltinAiPanel from "./BuiltinAiPanel";
 import ProviderLogo from "./ProviderLogo";
 
 // Impostazioni dell'AI selezionata nella pagina "Intelligenza artificiale" (colonna destra):
-// nome, fornitore, indirizzo, chiave, modello e verifica della connessione.
+// nome, fornitore, indirizzo, chiave, modello e verifica della connessione. Per l'AI integrata,
+// al posto della connessione, lo scaricamento del modello (BuiltinAiPanel).
 export default function AiSettingsPanel({
   ai,
   isDefault,
@@ -79,6 +82,7 @@ export default function AiSettingsPanel({
   // altre quando si apre la tendina o si preme "Verifica connessione". La pagina ricrea questo
   // pannello a ogni cambio di scheda, quindi basta farlo all'apertura.
   useEffect(() => {
+    if (ai.type === "builtin") return;
     if (ai.url && (isLocalUrl(ai.url) || ai.apiKey.trim() || !preset.needsKey)) checkServer();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo all'apertura del pannello
   }, []);
@@ -109,7 +113,7 @@ export default function AiSettingsPanel({
         />
         <TextInput
           label={t("Coach.Settings.Provider")}
-          value={preset.label || t("Coach.Settings.Custom")}
+          value={providerLabel(ai.type, t)}
           leftSection={<ProviderLogo type={ai.type} url={ai.url} size={18} />}
           readOnly
         />
@@ -124,55 +128,64 @@ export default function AiSettingsPanel({
         </Text>
       )}
 
-      <Divider variant="dashed" label={t("Ai.Connection")} />
-      <TextInput
-        label={t("Coach.Settings.Url")}
-        value={ai.url}
-        onChange={(e) => changeConnection({ url: e.currentTarget.value })}
-      />
-      {showKey && (
-        <PasswordInput
-          label={t("Coach.Settings.ApiKey")}
-          description={
-            preset.keyUrl && (
-              <Anchor
-                size="xs"
-                component="button"
-                type="button"
-                onClick={() => preset.keyUrl && openUrl(preset.keyUrl)}
-              >
-                {t("Coach.Settings.GetKey")}
-              </Anchor>
-            )
-          }
-          value={ai.apiKey}
-          onChange={(e) => changeConnection({ apiKey: e.currentTarget.value })}
-        />
+      {ai.type === "builtin" ? (
+        <>
+          <Divider variant="dashed" label={t("Ai.Builtin.Section")} />
+          <BuiltinAiPanel model={ai.model} onModel={(model) => update({ model })} />
+        </>
+      ) : (
+        <>
+          <Divider variant="dashed" label={t("Ai.Connection")} />
+          <TextInput
+            label={t("Coach.Settings.Url")}
+            value={ai.url}
+            onChange={(e) => changeConnection({ url: e.currentTarget.value })}
+          />
+          {showKey && (
+            <PasswordInput
+              label={t("Coach.Settings.ApiKey")}
+              description={
+                preset.keyUrl && (
+                  <Anchor
+                    size="xs"
+                    component="button"
+                    type="button"
+                    onClick={() => preset.keyUrl && openUrl(preset.keyUrl)}
+                  >
+                    {t("Coach.Settings.GetKey")}
+                  </Anchor>
+                )
+              }
+              value={ai.apiKey}
+              onChange={(e) => changeConnection({ apiKey: e.currentTarget.value })}
+            />
+          )}
+          <Select
+            label={t("Coach.Settings.Model")}
+            placeholder={checking ? t("Ai.LoadingModels") : t("Coach.Settings.ModelHint")}
+            data={modelOptions}
+            value={ai.model || null}
+            onChange={(model) => model && update({ model })}
+            allowDeselect={false}
+            maxDropdownHeight={300}
+            nothingFoundMessage={checking ? t("Ai.LoadingModels") : t("Ai.NoModels")}
+            rightSection={checking ? <Loader size="xs" /> : undefined}
+            onDropdownOpen={() => {
+              if (models === null && !checking) checkServer();
+            }}
+          />
+          <Group gap="sm">
+            <Button variant="default" loading={checking} onClick={checkServer}>
+              {t("Coach.Settings.Check")}
+            </Button>
+            {status && (
+              <Text size="sm" c={status.ok ? "teal" : "red"}>
+                {status.text}
+              </Text>
+            )}
+          </Group>
+        </>
       )}
-      <Select
-        label={t("Coach.Settings.Model")}
-        placeholder={checking ? t("Ai.LoadingModels") : t("Coach.Settings.ModelHint")}
-        data={modelOptions}
-        value={ai.model || null}
-        onChange={(model) => model && update({ model })}
-        allowDeselect={false}
-        maxDropdownHeight={300}
-        nothingFoundMessage={checking ? t("Ai.LoadingModels") : t("Ai.NoModels")}
-        rightSection={checking ? <Loader size="xs" /> : undefined}
-        onDropdownOpen={() => {
-          if (models === null && !checking) checkServer();
-        }}
-      />
-      <Group gap="sm">
-        <Button variant="default" loading={checking} onClick={checkServer}>
-          {t("Coach.Settings.Check")}
-        </Button>
-        {status && (
-          <Text size="sm" c={status.ok ? "teal" : "red"}>
-            {status.text}
-          </Text>
-        )}
-      </Group>
 
       <Divider />
       <Group justify="space-between">

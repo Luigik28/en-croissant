@@ -112,4 +112,6 @@ pub enum CoachError {
     BadResponse(String),
     /// Dati della posizione non validi.
     InvalidInput(String),
+    /// AI integrata non ancora scaricata (o non disponibile su questo sistema, nel dettaglio).
+    NotInstalled(String),
 }
