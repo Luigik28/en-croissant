@@ -51,18 +51,19 @@ pub const RUNTIME: Option<Runtime> = Some(Runtime {
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 pub const RUNTIME: Option<Runtime> = None;
 
-/// Modello specializzato nelle spiegazioni del Coach e del piano di studi: Qwen 3.5 0,8B
-/// (licenza Apache 2.0) allenato con LoRA sulle risposte di Gemma 4 12B, quantizzato a 4 bit
-/// (scripts/ai-locale/). Pubblicato in una Release di questo fork. Cambiando modello, il file
-/// vecchio si elimina al prossimo scaricamento (`remove_stale`).
+/// Modello specializzato nelle spiegazioni del Coach e del piano di studi: Qwen 3.5 2B
+/// (licenza Apache 2.0) allenato con LoRA sulle risposte di Gemma 4 12B, quantizzato a circa
+/// 4 bit (IQ4_XS, scripts/ai-locale/). Pubblicato in una Release di questo fork. Rispetto a
+/// scacchi-v1 (0,8B, 547 MB) pesa più del doppio ma ha un quarto dei problemi. Cambiando
+/// modello, il file vecchio si elimina al prossimo scaricamento (`remove_stale`).
 pub const MODEL: Model = Model {
     asset: Asset {
-        file: "scacchi-v1-Q4_K_M.gguf",
-        url: "https://github.com/Luigik28/en-croissant/releases/download/ai-scacchi-v1/scacchi-v1-Q4_K_M.gguf",
-        sha256: "ffd1dacdf101b2db99419123a28d93a3260c20a260bc42079643951f73f00200",
-        size: 547_308_512,
+        file: "scacchi-v2-IQ4_XS.gguf",
+        url: "https://github.com/Luigik28/en-croissant/releases/download/ai-scacchi-v2/scacchi-v2-IQ4_XS.gguf",
+        sha256: "27b7ccf0bb1de0ccf026703774e0af79115085aa537469bf724da3a1c056da6f",
+        size: 1_240_274_080,
     },
-    id: "scacchi-v1",
+    id: "scacchi-v2",
     context: 8192,
     // Qwen 3.5 ragiona prima di rispondere: per le spiegazioni serve velocità.
     args: &["--reasoning-budget", "0"],

@@ -69,7 +69,7 @@ Si pubblica solo il modello finale.
 5. **Allenamento, unione e conversione** (scaricare prima Gemma: `lms unload --all`):
 
    ```sh
-   NAME=scacchi-v1 EPOCHS=2 ./train.sh
+   BASE=models/hf/Qwen3.5-2B CHUNK=48 QUANT="Q4_K_M IQ4_XS Q3_K_M" NAME=scacchi-2b ./train.sh
    ```
 
    - `train_lora.py`: LoRA con MLX. Il prompt passa nel modello senza gradienti e la perdita
@@ -93,32 +93,47 @@ Si pubblica solo il modello finale.
 
 ## Scelte
 
-- Base: **Qwen 3.5 0,8B** (Apache 2.0), circa 535 MB a 4 bit. Nella valutazione dei modelli
-  generici era il più piccolo e il più veloce. Il suo difetto principale (ricopia l'esempio di
-  stile del system prompt) è proprio quello che l'allenamento corregge. Qwen 2.5 0,5B girava in
-  tondo; Granite 4.0 H 1B era 3,5 volte più lento; Qwen3 1,7B supera 1 GB.
+- Base: **Qwen 3.5 2B** (Apache 2.0), dalla versione v2. Stessa famiglia, stesso tokenizer e
+  stesso formato di chat del primo modello (Qwen 3.5 0,8B), quindi stessi dati e stessi script.
+  Scartati: Qwen 2.5 0,5B (gira in tondo), Granite 4.0 H 1B (3,5 volte più lento), Qwen3 1,7B
+  (generazione precedente), Gemma 4 E2B (5,1 miliardi di parametri, circa 3 GB a 4 bit),
+  LFM2.5 1.2B (niente italiano, licenza propria), Llama 3.2 e Gemma 3 (licenze proprie).
+- Quantizzazione IQ4_XS con matrice d'importanza (`llama-imatrix` sui testi di allenamento):
+  1,24 GB, il miglior equilibrio tra Q4_K_M (1,32 GB) e Q3_K_M (1,14 GB, a volte confonde i
+  concetti).
 - Maestro: Gemma 4 12B, licenza Apache 2.0: si può usare per allenare altri modelli.
 
 ## Risultati (novembre 2026)
 
-Modello pubblicato: **scacchi-v1** (Release `ai-scacchi-v1`, `scacchi-v1-Q4_K_M.gguf`, 547 MB).
-Allenamento `runs/scacchi-v2` sull'SSD: 1.767 risposte di Gemma (1.050 mosse, circa 200 per tipo
-del piano di studi), 2 epoche, 442 aggiornamenti, 79 minuti, picco di 6,4 GB; perdita di
-validazione da 1,57 a 0,48.
+Modelli pubblicati (Release del fork, `--latest=false`):
+- **scacchi-v2** (Release `ai-scacchi-v2`, `scacchi-v2-IQ4_XS.gguf`, 1,24 GB), in uso nell'app.
+  Allenamento `runs/scacchi-2b` sull'SSD: 2 epoche, 442 aggiornamenti, 115 minuti, pezzi da 48
+  token, picco di 6,7 GB; perdita di validazione da 1,27 a 0,44.
+- **scacchi-v1** (Release `ai-scacchi-v1`, `scacchi-v1-Q4_K_M.gguf`, 547 MB), il primo.
+  Allenamento `runs/scacchi-v2` sull'SSD (il nome della cartella viene da un tentativo
+  precedente): 2 epoche in 79 minuti, picco di 6,4 GB; perdita di validazione da 1,57 a 0,48.
 
-Risposte con problemi sui 119 prompt di valutazione (partite escluse dall'allenamento):
+Entrambi su 1.767 risposte di Gemma (1.050 mosse, circa 200 per tipo del piano di studi).
+Risposte con problemi sui 119 prompt di valutazione (partite escluse dall'allenamento; le
+risposte ripetitive contano come problemi). "Giudizi inventati": spiegazioni di mosse con un
+giudizio ("vantaggio netto", "equilibrio"...) assente dai dati, indizio di confusione su chi sta
+meglio.
 
-| Modello | Tutte | Mosse | Gruppi | Aperture | Tempo |
-|---|---|---|---|---|---|
-| Qwen 3.5 0,8B di base | 40% (più 27% ripetitive) | 98% | 18% | 7% | 1,9 s |
-| primo tentativo (`runs/scacchi-v1`: 75 esempi per tipo del piano di studi, fermo a 1,4 epoche) | 63% | 48% | 88% | 59% | 1,1 s |
-| **scacchi-v1** | **18%** | **12%** (8% con mosse di ogni categoria) | 41% | 30% | 1,2 s |
-| scacchi-v1 con il secondo tentativo dell'app | **8%** | **2%** | 24% | 11% | |
-| Gemma 4 12B | 1% | 0% | 0% | 4% | 29 s |
+| Modello | File | RAM | Tutte | Mosse | Gruppi | Con il 2° tentativo | Giudizi inventati | s/mossa |
+|---|---|---|---|---|---|---|---|---|
+| Qwen 3.5 0,8B di base | 533 MB | | 65% | 98% | 59% | | 52% | 0,8 |
+| scacchi-v1 (0,8B Q4_K_M) | 547 MB | 0,86 GB | 18% | 12% | 41% | 8% | 8% | 1,0 |
+| Qwen 3.5 2B di base | 1.281 MB | | 18% | 22% | 18% | | 48% | 2,2 |
+| scacchi-2b Q4_K_M | 1.323 MB | 1,57 GB | 5% | 5% | 18% | 0% | 0% | 1,9 |
+| **scacchi-v2 (2B IQ4_XS)** | 1.240 MB | 1,50 GB | **4%** | 5% | 6% | **2%** | 2% | 1,8 |
+| scacchi-2b Q3_K_M | 1.139 MB | | 4% | 0% | 24% | 2% | 0% | 1,6 |
+| Gemma 4 12B | 6,7 GB | | 1% | 0% | 0% | | 0% | 29 |
 
-Limiti noti: il controllo non vede i ragionamenti sbagliati. Il modello a volte confonde chi è in
-vantaggio o che cosa cattura una mossa (per esempio "cattura il tuo cavallo" per una forchetta
-che prende un pedone). Una regola sui giudizi ("vantaggio netto" non presente nei dati) è stata
-scartata: Gemma stessa la viola nel 2% delle risposte, quasi sempre in modo legittimo.
-Prossimi passi possibili: più esempi per gruppi e aperture, un modello base più grande se
-rientra nel limite di 1 GB.
+I gruppi di partite sono solo 17 prompt: le differenze tra le quantizzazioni del 2B rientrano nel
+caso. Rilette a mano, le spiegazioni del 2B riconoscono forchette e pezzi persi dove scacchi-v1
+sbagliava, ma ogni tanto confondono ancora chi è in vantaggio. Il controllo automatico non vede
+i ragionamenti sbagliati.
+
+Una regola sui giudizi è stata scartata per il controllo dell'app: Gemma stessa usa un giudizio
+assente dai dati nel 2% delle risposte, quasi sempre in modo legittimo ("tornare in
+equilibrio").
