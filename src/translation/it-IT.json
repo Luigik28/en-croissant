@@ -216,7 +216,7 @@
     "Coach.Provider.custom": "Qualsiasi servizio compatibile con l'API OpenAI: indirizzo, chiave (se serve) e modello.",
     "Coach.Provider.gemini": "Piano gratuito di Google AI Studio: limiti di richieste al minuto e al giorno, che si azzerano a mezzanotte (ora del Pacifico).",
     "Coach.Provider.groq": "Piano gratuito senza carta di credito: circa 30 richieste al minuto e 1.000 al giorno per modello. Molto veloce.",
-    "Coach.Provider.lmstudio": "Gratis e privato: il modello gira sul tuo Mac. Avvia LM Studio, carica il modello e attiva il server locale.",
+    "Coach.Provider.lmstudio": "Gratis e privato: il modello gira sul tuo Mac. Avvia LM Studio, carica il modello e attiva il server locale. Con LM Link di LM Studio il modello può girare anche su un altro computer collegato al tuo account.",
     "Coach.Provider.mistral": "Piano Experiment gratuito: serve un numero di telefono verificato, circa 1 richiesta al secondo.",
     "Coach.Provider.ollama": "Gratis e privato: il modello gira sul tuo Mac. Avvia Ollama e scarica un modello.",
     "Coach.Provider.openrouter": "Solo i modelli gratuiti (:free): 20 richieste al minuto e 50 al giorno (1.000 dopo un acquisto unico di 10 $ di crediti).",

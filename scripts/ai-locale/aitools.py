@@ -122,6 +122,13 @@ THEMES = [(name, re.compile(rx, re.IGNORECASE)) for name, rx in THEMES]
 REPEATED = re.compile(r"([^\w\s])\1{4,}")
 MIN_WORDS = 20
 
+# Le risposte sono impersonali: niente seconda persona ("hai sbagliato", "il tuo piano").
+# Stessa espressione di `second_person_re` in check.rs.
+SECOND_PERSON = re.compile(
+    r"\b(tu|tuo|tua|tuoi|tue|te|ti|hai|devi|puoi|dovresti|potresti|avresti|eri|avevi)\b",
+    re.IGNORECASE,
+)
+
 
 def _num(s):
     return s.replace(",", ".").replace(" ", "")
@@ -165,6 +172,9 @@ def check(data, answer):
     for name, rx in THEMES:
         if rx.search(answer) and not rx.search(data):
             push("tema non nei dati: " + name)
+    m = SECOND_PERSON.search(answer)
+    if m:
+        push("seconda persona: " + m.group().lower())
     if REPEATED.search(answer):
         push("caratteri ripetuti")
     if len(answer.split()) < MIN_WORDS:

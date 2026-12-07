@@ -9,26 +9,26 @@ use super::lesson::{LessonGroup, OpeningLesson};
 use super::report::{StudyAspect, StudyExample};
 use crate::coach::prompt::Prompt;
 
-const SYSTEM_LESSON: &str = "Sei un allenatore di scacchi che tiene una breve lezione in italiano al suo allievo.
-Ricevi un argomento (tema tattico, struttura di pedoni, squilibrio di materiale, tipo di finale o aspetto del gioco), il testo della base di conoscenza con le idee generali, eventuali note personali dell'allievo, i numeri delle sue partite calcolati dal programma e alcuni esempi con la mossa giocata e la linea migliore secondo Stockfish.
+const SYSTEM_LESSON: &str = "Sei un allenatore di scacchi che scrive una breve lezione in italiano.
+Ricevi un argomento (tema tattico, struttura di pedoni, squilibrio di materiale, tipo di finale o aspetto del gioco), il testo della base di conoscenza con le idee generali, eventuali note personali del giocatore, i numeri delle sue partite calcolati dal programma e alcuni esempi con la mossa giocata e la linea migliore secondo Stockfish.
 
 Regole obbligatorie:
 - Usa solo le idee della base di conoscenza e delle note, i numeri e le mosse presenti nei dati. Non inventare mosse, varianti, partite o nomi e non valutare posizioni.
 - Scrivi le mosse esattamente come compaiono nei dati (notazione algebrica, per esempio Nxd4).
 - Scrivi due paragrafi discorsivi, in tutto al massimo 180 parole, senza titoli, elenchi, grassetto o simboli di formattazione.
-- Rivolgiti all'allievo con il tu, con un tono incoraggiante ma concreto.
-- Quando la base di conoscenza descrive i due lati (chi ha la struttura e chi gioca contro), usa solo le idee del lato dell'allievo indicato nei dati.
-Primo paragrafo: le idee chiave dell'argomento prese dalla base di conoscenza, legate a quello che succede nelle sue partite, con i numeri principali. Secondo paragrafo: che cosa fare di diverso, partendo da uno degli esempi, e due o tre regole pratiche da ricordare durante la partita.";
+- Scrivi in forma impersonale, con un tono incoraggiante ma concreto: non rivolgerti a chi legge e non dare del tu (niente «hai sbagliato», «devi», «le tue partite»). Scrivi per esempio «è una mossa sbagliata», «nelle partite analizzate», «conviene allenare».
+- Quando la base di conoscenza descrive i due lati (chi ha la struttura e chi gioca contro), usa solo le idee del lato del giocatore indicato nei dati.
+Primo paragrafo: le idee chiave dell'argomento prese dalla base di conoscenza, legate a quello che succede nelle partite analizzate, con i numeri principali. Secondo paragrafo: che cosa fare di diverso, partendo da uno degli esempi, e due o tre regole pratiche da ricordare durante la partita.";
 
-const SYSTEM_OPENING: &str = "Sei un allenatore di scacchi che spiega in italiano un'apertura del repertorio del suo allievo.
-Ricevi il nome e il codice ECO dell'apertura, i risultati dell'allievo calcolati dal programma, i punti in cui esce dalla teoria con le mosse giocate e quelle di teoria (dall'elenco delle aperture del programma), la struttura di pedoni che nasce più spesso con le sue idee generali ed eventuali note personali.
+const SYSTEM_OPENING: &str = "Sei un allenatore di scacchi che spiega in italiano un'apertura del repertorio di un giocatore.
+Ricevi il nome e il codice ECO dell'apertura, i risultati del giocatore calcolati dal programma, i punti in cui esce dalla teoria con le mosse giocate e quelle di teoria (dall'elenco delle aperture del programma), la struttura di pedoni che nasce più spesso con le sue idee generali ed eventuali note personali.
 
 Regole obbligatorie:
 - Usa solo le mosse, i nomi e i fatti presenti nei dati: non citare a memoria altre varianti, mosse o partite e non valutare posizioni.
 - Le mosse di teoria vengono da un elenco di linee con un nome: una mossa giocata che non è nell'elenco non è per forza un errore. Per giudicarla usa solo il giudizio di Stockfish riportato nei dati.
 - Scrivi le mosse esattamente come compaiono nei dati (notazione algebrica).
 - Scrivi due paragrafi discorsivi, in tutto al massimo 180 parole, senza titoli, elenchi, grassetto o simboli di formattazione.
-- Rivolgiti all'allievo con il tu, con un tono incoraggiante ma concreto.
+- Scrivi in forma impersonale, con un tono incoraggiante ma concreto: non rivolgerti a chi legge e non dare del tu (niente «hai sbagliato», «devi», «le tue partite»). Scrivi per esempio «è una mossa sbagliata», «nelle partite analizzate», «conviene allenare».
 Primo paragrafo: com'è andata l'apertura, con i numeri, e dove esce dalla teoria, confrontando le mosse giocate con quelle di teoria. Secondo paragrafo: che cosa studiare, usando la struttura e le note se ci sono, e gli esercizi consigliati dei dati.";
 
 /// Hash FNV-1a del prompt, come firma dei dati.
@@ -60,7 +60,7 @@ fn knowledge_block(u: &mut String, k: Option<Knowledge>, note: Option<&str>) {
         u.push_str(&format!("BASE DI CONOSCENZA ({})\n{}\n\n", k.title, k.text));
     }
     if let Some(n) = note {
-        u.push_str(&format!("NOTE PERSONALI DELL'ALLIEVO\n{n}\n\n"));
+        u.push_str(&format!("NOTE PERSONALI DEL GIOCATORE\n{n}\n\n"));
     }
 }
 
@@ -80,7 +80,7 @@ fn examples_block(u: &mut String, examples: &[StudyExample], lines: &[Option<Vec
             s.push_str(&format!(" ({o})"));
         }
         s.push_str(&format!(
-            ": hai giocato {} perdendo {:.0} punti di probabilità di vittoria",
+            ": mossa giocata {}, con {:.0} punti di probabilità di vittoria persi",
             numbered(e.ply, &e.san),
             e.loss
         ));
@@ -142,18 +142,18 @@ pub fn aspect_prompt(a: &StudyAspect, games: u32, lines: &[Option<Vec<String>>])
     }
 }
 
-/// Da che parte sta l'allievo, quando l'argomento ha due lati.
+/// Da che parte sta il giocatore, quando l'argomento ha due lati.
 fn side_hint(family: &str, arg: &str) -> Option<&'static str> {
     let own = knowledge::side(arg)?;
     Some(match (family, knowledge::base(arg), own) {
-        ("structure", _, true) => "Nelle partite dell'allievo questa struttura è sua: per lui valgono le idee di chi la ha, non quelle di chi gioca contro.",
-        ("structure", _, false) => "Nelle partite dell'allievo questa struttura è dell'avversario: per lui valgono le idee di chi gioca contro.",
-        (_, "bishopPair", true) => "L'allievo ha la coppia degli alfieri: per lui valgono le idee di chi la ha.",
-        (_, "bishopPair", false) => "La coppia degli alfieri ce l'ha l'avversario: per l'allievo valgono le idee di chi gioca contro.",
-        (_, "exchange", true) => "L'allievo ha la torre contro il pezzo minore dell'avversario.",
-        (_, "exchange", false) => "L'allievo ha il pezzo minore contro la torre dell'avversario.",
-        (_, "bishopVsKnight", true) => "L'allievo ha l'alfiere, l'avversario il cavallo.",
-        (_, "bishopVsKnight", false) => "L'allievo ha il cavallo, l'avversario l'alfiere.",
+        ("structure", _, true) => "Nelle partite del giocatore questa struttura è sua: valgono le idee di chi la ha, non quelle di chi gioca contro.",
+        ("structure", _, false) => "Nelle partite del giocatore questa struttura è dell'avversario: valgono le idee di chi gioca contro.",
+        (_, "bishopPair", true) => "Il giocatore ha la coppia degli alfieri: valgono le idee di chi la ha.",
+        (_, "bishopPair", false) => "La coppia degli alfieri ce l'ha l'avversario: valgono le idee di chi gioca contro.",
+        (_, "exchange", true) => "Il giocatore ha la torre contro il pezzo minore dell'avversario.",
+        (_, "exchange", false) => "Il giocatore ha il pezzo minore contro la torre dell'avversario.",
+        (_, "bishopVsKnight", true) => "Il giocatore ha l'alfiere, l'avversario il cavallo.",
+        (_, "bishopVsKnight", false) => "Il giocatore ha il cavallo, l'avversario l'alfiere.",
         _ => return None,
     })
 }
@@ -179,7 +179,7 @@ pub fn group_prompt(
         family_it(&g.family)
     );
     if let Some(hint) = side_hint(&g.family, &g.arg) {
-        u.push_str(&format!("LATO DELL'ALLIEVO: {hint}\n\n"));
+        u.push_str(&format!("LATO DEL GIOCATORE: {hint}\n\n"));
     }
     knowledge_block(
         &mut u,
@@ -187,7 +187,7 @@ pub fn group_prompt(
         g.note.as_deref(),
     );
     u.push_str(&format!(
-        "DATI (calcolati dal programma su {total} partite dell'allievo)\n"
+        "DATI (calcolati dal programma su {total} partite del giocatore)\n"
     ));
     u.push_str(&format!(
         "- Partite con questo argomento: {} ({} vinte, {} patte, {} perse): {:.0}% dei punti, contro il {:.0}% di media.\n",
@@ -215,9 +215,9 @@ pub fn group_prompt(
     ));
     examples_block(&mut u, &g.examples, lines);
     u.push_str("ESERCIZI CONSIGLIATI (scelti dal programma)\n");
-    u.push_str("- Riprendi gli esempi dalla posizione prima della mossa sbagliata, nella sezione Esercizio del piano di studi.\n");
+    u.push_str("- Riprendere gli esempi dalla posizione prima della mossa sbagliata, nella sezione Esercizio del piano di studi.\n");
     u.push_str(
-        "- Rigioca contro Stockfish le posizioni degli esempi applicando le idee della lezione.\n",
+        "- Rigiocare contro Stockfish le posizioni degli esempi applicando le idee della lezione.\n",
     );
     u.push_str("\nCOMPITO\nTieni la lezione seguendo la struttura indicata.");
     Prompt {
@@ -233,12 +233,14 @@ pub fn opening_prompt(o: &OpeningLesson, total: u32, overall: f64, avg_exit: f64
     if let Some(eco) = &o.eco {
         u.push_str(&format!(" (ECO {eco})"));
     }
-    u.push_str(&format!(", giocata dall'allievo con il {color}.\n\n"));
+    u.push_str(&format!(
+        ", nel repertorio del giocatore con il {color}.\n\n"
+    ));
     if let Some(n) = &o.note {
-        u.push_str(&format!("NOTE PERSONALI DELL'ALLIEVO\n{n}\n\n"));
+        u.push_str(&format!("NOTE PERSONALI DEL GIOCATORE\n{n}\n\n"));
     }
     u.push_str(&format!(
-        "DATI (calcolati dal programma: l'apertura compare in {} delle {total} partite dell'allievo)\n",
+        "DATI (calcolati dal programma: l'apertura compare in {} delle {total} partite del giocatore)\n",
         o.games
     ));
     u.push_str(&format!(
@@ -246,7 +248,7 @@ pub fn opening_prompt(o: &OpeningLesson, total: u32, overall: f64, avg_exit: f64
         o.wins, o.draws, o.losses, o.score, overall
     ));
     u.push_str(&format!(
-        "- Di solito la teoria finisce intorno alla mossa {:.0} (nelle altre aperture intorno alla mossa {:.0}); è l'allievo a uscire per primo in {} partite su {}.\n",
+        "- Di solito la teoria finisce intorno alla mossa {:.0} (nelle altre aperture intorno alla mossa {:.0}); è il giocatore a uscire per primo in {} partite su {}.\n",
         o.avg_exit_move.round(),
         avg_exit.round(),
         o.user_exits,
@@ -263,7 +265,7 @@ pub fn opening_prompt(o: &OpeningLesson, total: u32, overall: f64, avg_exit: f64
             let line = numbered_line(1, &e.line);
             let ply = e.line.len() as u32 + 1;
             let who = if e.by_user {
-                "l'allievo"
+                "il giocatore"
             } else {
                 "l'avversario"
             };
@@ -320,8 +322,8 @@ pub fn opening_prompt(o: &OpeningLesson, total: u32, overall: f64, avg_exit: f64
         }
     }
     u.push_str("ESERCIZI CONSIGLIATI (scelti dal programma)\n");
-    u.push_str("- Memorizza le linee di teoria con il repertorio creato dal piano di studi, nella modalità pratica dell'app (ripetizione dilazionata).\n");
-    u.push_str("- Gioca contro Stockfish a forza ridotta dalla fine della linea di teoria, per allenare il mediogioco che ne nasce.\n");
+    u.push_str("- Memorizzare le linee di teoria con il repertorio creato dal piano di studi, nella modalità pratica dell'app (ripetizione dilazionata).\n");
+    u.push_str("- Giocare contro Stockfish a forza ridotta dalla fine della linea di teoria, per allenare il mediogioco che ne nasce.\n");
     u.push_str("\nCOMPITO\nSpiega l'apertura seguendo la struttura indicata.");
     Prompt {
         system: SYSTEM_OPENING.to_string(),
@@ -329,14 +331,14 @@ pub fn opening_prompt(o: &OpeningLesson, total: u32, overall: f64, avg_exit: f64
     }
 }
 
-const SYSTEM_VERIFY: &str = "Sei un allenatore di scacchi che commenta in italiano i progressi del suo allievo.
+const SYSTEM_VERIFY: &str = "Sei un allenatore di scacchi che commenta in italiano i progressi di un giocatore.
 Ricevi il confronto calcolato dal programma tra due periodi di partite (prima e dopo una data), l'andamento dei punti deboli con il giudizio statistico del programma e i numeri dell'allenamento con gli esercizi.
 
 Regole obbligatorie:
 - Usa solo i numeri e i giudizi presenti nei dati. Un punto debole è migliorato o peggiorato solo se il giudizio del programma lo dice: \"stabile\" e \"pochi dati\" non sono cambiamenti.
 - Non citare mosse, varianti o partite e non valutare posizioni.
 - Scrivi un solo paragrafo discorsivo di 4-6 frasi, al massimo 130 parole, senza titoli, elenchi, grassetto o simboli di formattazione.
-- Rivolgiti all'allievo con il tu, con un tono incoraggiante ma onesto.
+- Scrivi in forma impersonale, con un tono incoraggiante ma onesto: non rivolgerti a chi legge e non dare del tu (niente «hai sbagliato», «devi», «le tue partite»). Scrivi per esempio «è una mossa sbagliata», «nelle partite analizzate», «conviene allenare».
 Struttura, nell'ordine: (1) com'è cambiato il gioco in generale tra i due periodi; (2) i punti deboli migliorati e quelli ancora da lavorare; (3) che cosa allenare adesso.";
 
 fn verdict_it(v: &str) -> &'static str {
@@ -423,7 +425,7 @@ pub fn verify_prompt(v: &super::verify::StudyVerify) -> Prompt {
     }
     let t = &v.training;
     u.push_str(&format!(
-        "ALLENAMENTO\n- Esercizi dalle tue posizioni: {} fatti su {}, {} tentativi in tutto, {} giusti all'ultimo tentativo, {} da non ripetere per ora.\n",
+        "ALLENAMENTO\n- Esercizi dalle posizioni delle partite: {} fatti su {}, {} tentativi in tutto, {} giusti all'ultimo tentativo, {} da non ripetere per ora.\n",
         t.practiced, t.exercises, t.reviews, t.last_correct, t.learned
     ));
     u.push_str("\nCOMPITO\nCommenta i progressi seguendo la struttura indicata.");
@@ -480,7 +482,7 @@ mod tests {
         let p = group_prompt(&g, 400, 52.0, &[Some(line)]);
         assert!(p
             .user
-            .contains("ARGOMENTO DELLA LEZIONE: Pedone isolato di donna (ce l'hai tu)"));
+            .contains("ARGOMENTO DELLA LEZIONE: Pedone isolato di donna (del giocatore)"));
         assert!(p
             .user
             .contains("BASE DI CONOSCENZA (Pedone isolato di donna)"));
@@ -602,16 +604,18 @@ mod tests {
             explanation: None,
         };
         let p = opening_prompt(&o, 400, 50.0, 5.0);
-        assert!(p
-            .user
-            .contains("APERTURA: French Defense (ECO C02), giocata dall'allievo con il Nero."));
         assert!(p.user.contains(
-            "Dopo 1. e4 e6 2. d4 d5 3. e5 (5 partite) esce dalla teoria l'allievo: mosse giocate 3... Nc6 (4 partite, 25% dei punti, secondo Stockfish perde in media 12 punti di probabilità di vittoria)."
+            "APERTURA: French Defense (ECO C02), nel repertorio del giocatore con il Nero."
+        ));
+        assert!(p.user.contains(
+            "Dopo 1. e4 e6 2. d4 d5 3. e5 (5 partite) esce dalla teoria il giocatore: mosse giocate 3... Nc6 (4 partite, 25% dei punti, secondo Stockfish perde in media 12 punti di probabilità di vittoria)."
         ));
         assert!(p
             .user
             .contains("Mosse di teoria: 3... c5 (French Defense: Advance Variation)."));
-        assert!(p.user.contains("STRUTTURA DI PEDONI PIÙ FREQUENTE NEL MEDIOGIOCO: Catena francese (ce l'ha l'avversario)"));
+        assert!(p.user.contains(
+            "STRUTTURA DI PEDONI PIÙ FREQUENTE NEL MEDIOGIOCO: Catena francese (dell'avversario)"
+        ));
         assert!(p
             .user
             .contains("intorno alla mossa 4 (nelle altre aperture intorno alla mossa 5)"));

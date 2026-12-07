@@ -14,7 +14,7 @@ pub struct Prompt {
     pub user: String,
 }
 
-const SYSTEM_PROMPT: &str = "Sei un allenatore di scacchi che spiega le partite in italiano al suo allievo.
+const SYSTEM_PROMPT: &str = "Sei un allenatore di scacchi che spiega in italiano le mosse di una partita.
 Ricevi i dati di una mossa già analizzata da Stockfish e dal programma: valutazioni, varianti e fatti sulla posizione.
 
 Regole obbligatorie:
@@ -25,13 +25,13 @@ Regole obbligatorie:
 - Descrivi le valutazioni con le parole dei dati (equilibrio, vantaggio netto, vantaggio decisivo...), senza scrivere i numeri.
 - Non ricopiare intere varianti: cita al massimo le due o tre mosse più importanti.
 - Scrivi un solo paragrafo discorsivo di 4-5 frasi, al massimo 100 parole, senza titoli, elenchi, grassetto o simboli di formattazione.
-- Rivolgiti all'allievo con il tu.
+- Scrivi in forma impersonale: non rivolgerti a chi legge e non dare del tu (niente «hai sbagliato», «devi», «il tuo piano»). Scrivi per esempio «è una mossa sbagliata», «il Bianco perde un pezzo», «conviene arroccare».
 Struttura del paragrafo, nell'ordine: (1) il giudizio sulla mossa e il motivo concreto, citando la risposta dell'avversario indicata nei dati; (2) se è un errore, che cosa andava giocato invece e perché; se è una buona mossa, che cosa ottiene; (3) il piano consigliato da qui in avanti, legato ai punti di forza e alle debolezze dopo la mossa.
-Esempio di stile (posizione diversa, non copiarne il contenuto): «Con 14. Bd3 hai lasciato senza difesa il cavallo in e4: dopo 14... Qd5 il Nero lo attacca e tu perdi un pezzo. Era meglio 14. Nc3, che difende il cavallo e mantiene l'equilibrio. Da qui il tuo piano è completare lo sviluppo e arroccare, perché il re al centro è la tua debolezza principale, mentre il Nero può sfruttare la colonna d semiaperta.»";
+Esempio di stile (posizione diversa, non copiarne il contenuto): «14. Bd3 è un errore: lascia senza difesa il cavallo in e4, e dopo 14... Qd5 il Nero lo attacca e il Bianco perde un pezzo. Era meglio 14. Nc3, che difende il cavallo e mantiene l'equilibrio. Da qui il piano del Bianco è completare lo sviluppo e arroccare, perché il re al centro è la sua debolezza principale, mentre il Nero può sfruttare la colonna d semiaperta.»";
 
-const LEVEL_BEGINNER: &str = "Livello dell'allievo: principiante. Usa parole semplici e spiega in breve i termini tecnici (per esempio cosa vuol dire inchiodatura o pedone passato).";
+const LEVEL_BEGINNER: &str = "Livello del giocatore: principiante. Usa parole semplici e spiega in breve i termini tecnici (per esempio cosa vuol dire inchiodatura o pedone passato).";
 const LEVEL_ADVANCED: &str =
-    "Livello dell'allievo: avanzato. Puoi usare il linguaggio tecnico degli scacchi senza spiegarlo.";
+    "Livello del giocatore: avanzato. Puoi usare il linguaggio tecnico degli scacchi senza spiegarlo.";
 
 fn annotation_label(annotation: &str) -> &'static str {
     match annotation {
@@ -80,7 +80,7 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
         Some("black") => Some(Color::Black),
         _ => None,
     };
-    // Il punto di vista della spiegazione: l'allievo se noto, altrimenti chi ha mosso.
+    // Il punto di vista della spiegazione: il giocatore se noto, altrimenti chi ha mosso.
     let student = user_color.unwrap_or(mover);
     let student_moved = student == mover;
 
@@ -137,7 +137,7 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
         _ => {}
     }
     u.push_str(&format!(
-        "Il tuo allievo gioca con il {}.\n",
+        "Il giocatore che studia la partita ha il {}.\n",
         color_name(student)
     ));
     u.push_str(&format!(
@@ -148,7 +148,7 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
     // Mossa
     u.push_str("MOSSA DA SPIEGARE\n");
     let who = if student_moved {
-        format!("giocata dal {} (il tuo allievo)", color_name(mover))
+        format!("giocata dal {} (il giocatore)", color_name(mover))
     } else {
         format!("giocata dal {} (l'avversario)", color_name(mover))
     };
@@ -185,9 +185,9 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
     }
     u.push('\n');
 
-    // Valutazioni, dal punto di vista dell'allievo.
+    // Valutazioni, dal punto di vista del giocatore.
     u.push_str(&format!(
-        "VALUTAZIONI DI STOCKFISH (dal punto di vista del {s}, il tuo allievo)\n",
+        "VALUTAZIONI DI STOCKFISH (dal punto di vista del {s}, il giocatore)\n",
         s = color_name(student)
     ));
     if let Some(b) = best {
@@ -304,9 +304,9 @@ pub fn build_prompt(req: &CoachMoveRequest) -> Result<Prompt, String> {
     u.push(' ');
     let s = color_name(student);
     let plan = if !student_moved && is_error {
-        format!("Poi indica come tu, con il {s}, puoi approfittarne: parti dalla variante di Stockfish dopo la mossa giocata e dai punti di forza e debolezze dopo la mossa.")
+        format!("Poi indica come il {s} può approfittarne: parti dalla variante di Stockfish dopo la mossa giocata e dai punti di forza e debolezze dopo la mossa.")
     } else {
-        format!("Poi indica quale piano devi seguire tu, con il {s}, da qui in avanti, in base ai punti di forza e alle debolezze di entrambi dopo la mossa.")
+        format!("Poi indica quale piano conviene al {s} da qui in avanti, in base ai punti di forza e alle debolezze di entrambi dopo la mossa.")
     };
     u.push_str(&plan);
 

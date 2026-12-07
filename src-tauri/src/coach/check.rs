@@ -1,5 +1,6 @@
 //! Controllo delle risposte dell'AI (fork): segnala mosse, case e numeri che non compaiono nei
-//! dati inviati, la notazione italiana dei pezzi (che i dati non usano) e le ripetizioni.
+//! dati inviati, la notazione italiana dei pezzi (che i dati non usano), la seconda persona (le
+//! risposte sono impersonali) e le ripetizioni.
 //! Il confronto è con il solo messaggio dei dati, non con il system prompt: così si riconosce
 //! anche un modello che ricopia l'esempio di stile.
 //!
@@ -61,6 +62,13 @@ fn themes() -> &'static [(&'static str, Regex)] {
             .collect()
         });
     &THEMES
+}
+
+/// Seconda persona: le risposte sono impersonali ("è una mossa sbagliata", non "hai sbagliato").
+/// Stessa espressione di `SECOND_PERSON` in scripts/ai-locale/aitools.py ("sei" manca perché è
+/// anche un numero).
+fn second_person_re() -> &'static Regex {
+    regex!(r"(?i)\b(tu|tuo|tua|tuoi|tue|te|ti|hai|devi|puoi|dovresti|potresti|avresti|eri|avevi)\b")
 }
 
 fn normalize_number(s: &str) -> String {
@@ -149,6 +157,9 @@ pub fn check(data: &str, answer: &str) -> Vec<String> {
             push(format!("tema non nei dati: {name}"));
         }
     }
+    if let Some(m) = second_person_re().find(answer) {
+        push(format!("seconda persona: {}", m.as_str().to_lowercase()));
+    }
     if repeated_symbols(answer) {
         push("caratteri ripetuti".to_string());
     }
@@ -173,9 +184,14 @@ pub fn repetition(answer: &str) -> f64 {
 }
 
 /// Gravità di una risposta per scegliere tra due tentativi: problemi, più una penalità per le
-/// ripetizioni.
+/// ripetizioni. La seconda persona non conta: scacchi-v2 è allenato su risposte che danno del tu
+/// e un secondo tentativo darebbe di nuovo del tu, raddoppiando solo i tempi.
 pub fn badness(data: &str, answer: &str) -> f64 {
-    check(data, answer).len() as f64 + if repetition(answer) > 0.2 { 3.0 } else { 0.0 }
+    let issues = check(data, answer)
+        .iter()
+        .filter(|i| !i.starts_with("seconda persona"))
+        .count();
+    issues as f64 + if repetition(answer) > 0.2 { 3.0 } else { 0.0 }
 }
 
 #[cfg(test)]
@@ -185,7 +201,7 @@ mod tests {
     const DATA: &str = "MOSSA DA SPIEGARE\n16. Ne3, il cavallo va da c4 a e3.\n\
         Prima della mossa: -1.49. Dopo: -8.08.\nMOSSA MIGLIORE: 16. Qc2.\n\
         Variante: 16. Qc2 dxc4 17. Qxc4 Qe7. Risposta: 16... Bxf5+ 17. Nxf5 O-O.\n\
-        Hai perso il 35% delle partite.";
+        Partite perse: 35%.";
 
     /// Problemi di contenuto, senza "risposta troppo breve" (le frasi di prova sono brevi).
     fn content(data: &str, answer: &str) -> Vec<String> {
@@ -197,9 +213,9 @@ mod tests {
 
     #[test]
     fn faithful_answer_has_no_issues() {
-        let a = "Con 16. Ne3 hai lasciato la donna in f5: dopo 16... Bxf5 la perdi. \
+        let a = "16. Ne3 lascia la donna in f5: dopo 16... Bxf5 il Bianco la perde. \
                  Era meglio 16. Qc2, poi dxc4 e Qxc4. Il cavallo in c4 era attaccato. \
-                 Perdi il 35 % delle partite, valutazione -1,49.";
+                 Il 35 % delle partite è perso, valutazione -1,49.";
         assert_eq!(check(DATA, a), Vec::<String>::new());
     }
 
@@ -247,12 +263,36 @@ mod tests {
     }
 
     #[test]
+    fn second_person_is_found() {
+        assert_eq!(
+            content(DATA, "Con 16. Ne3 hai lasciato il cavallo."),
+            vec!["seconda persona: hai".to_string()]
+        );
+        assert_eq!(
+            content(DATA, "Il tuo piano è chiaro."),
+            vec!["seconda persona: tuo".to_string()]
+        );
+        // Forma impersonale, e "sei" come numero.
+        assert!(content(
+            DATA,
+            "16. Ne3 è una mossa sbagliata: conviene difendere sei pedoni."
+        )
+        .is_empty());
+        // Parole che cominciano con le forme ("tutto", "tiene") non contano.
+        assert!(content(DATA, "Tutto il lato di donna tiene.").is_empty());
+        // Non fa rifare la risposta.
+        let long = "16. Ne3 lascia la donna in f5 e dopo 16... Bxf5 il Bianco la perde: \
+                    hai sbagliato perché era meglio 16. Qc2, poi dxc4 e Qxc4 con il cavallo difeso.";
+        assert_eq!(badness(DATA, long), 0.0);
+    }
+
+    #[test]
     fn repetition_is_measured() {
         assert_eq!(repetition("una frase breve"), 0.0);
         let loop_text = "il bianco ha perso un alfiere ".repeat(6);
         assert!(repetition(&loop_text) > 0.5);
-        let normal = "Con questa mossa lasci il cavallo senza difesa e il Nero lo cattura subito, \
-                      poi la tua posizione resta difficile ma puoi ancora lottare con le torri.";
+        let normal = "Con questa mossa il Bianco lascia il cavallo senza difesa e il Nero lo \
+                      cattura subito, poi la posizione resta difficile ma si può ancora lottare.";
         assert!(repetition(normal) < 0.1);
     }
 }

@@ -215,7 +215,7 @@
     "Coach.Provider.custom": "Any OpenAI-compatible service: address, key (if needed) and model.",
     "Coach.Provider.gemini": "Google AI Studio free tier: per-minute and per-day request limits, reset at midnight Pacific time.",
     "Coach.Provider.groq": "Free tier, no credit card: about 30 requests per minute and 1,000 per day per model. Very fast.",
-    "Coach.Provider.lmstudio": "Free and private: the model runs on your Mac. Start LM Studio, load the model and enable the local server.",
+    "Coach.Provider.lmstudio": "Free and private: the model runs on your Mac. Start LM Studio, load the model and enable the local server. With LM Studio's LM Link the model can also run on another computer linked to your account.",
     "Coach.Provider.mistral": "Free Experiment plan: requires a verified phone number, about 1 request per second.",
     "Coach.Provider.ollama": "Free and private: the model runs on your Mac. Start Ollama and download a model.",
     "Coach.Provider.openrouter": "Free models only (:free): 20 requests per minute and 50 per day (1,000 after a one-time $10 credit purchase).",

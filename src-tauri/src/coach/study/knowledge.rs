@@ -67,7 +67,7 @@ pub fn lookup(family: &str, arg: &str) -> Option<Knowledge> {
         ),
         ("structure", "openCenter") => k(
             "Centro aperto",
-            "Nessun pedone sulle colonne d ed e: il gioco è aperto e conta l'attività dei pezzi. Sviluppa in fretta, occupa le colonne aperte con le torri, tieni il re al sicuro e controlla sempre le tattiche: in queste posizioni un pezzo fuori gioco o un ritardo di sviluppo si pagano subito. La coppia degli alfieri vale di più.",
+            "Nessun pedone sulle colonne d ed e: il gioco è aperto e conta l'attività dei pezzi. Conta svilupparsi in fretta, occupare le colonne aperte con le torri, tenere il re al sicuro e controllare sempre le tattiche: in queste posizioni un pezzo fuori gioco o un ritardo di sviluppo si pagano subito. La coppia degli alfieri vale di più.",
         ),
         ("imbalance", "bishopPair") => k(
             "Coppia degli alfieri",
@@ -87,79 +87,79 @@ pub fn lookup(family: &str, arg: &str) -> Option<Knowledge> {
         ),
         ("endgame", "pawnEndgame") => k(
             "Finali di pedoni",
-            "Conta ogni tempo: re attivo al centro, opposizione, regola del quadrato e pedone passato lontano. Prima di cambiare l'ultimo pezzo calcola se il finale di pedoni è vinto, perché lì gli errori non si recuperano.",
+            "Conta ogni tempo: re attivo al centro, opposizione, regola del quadrato e pedone passato lontano. Prima di cambiare l'ultimo pezzo bisogna calcolare se il finale di pedoni è vinto, perché lì gli errori non si recuperano.",
         ),
         ("endgame", "rookEndgame") => k(
             "Finali di torre",
-            "La torre va dietro ai pedoni passati, i tuoi e quelli dell'avversario, e deve restare attiva anche a costo di un pedone. Il re si avvicina ai pedoni; conviene conoscere la posizione di Lucena per vincere e quella di Philidor per pattare.",
+            "La torre va dietro ai pedoni passati, propri e dell'avversario, e deve restare attiva anche a costo di un pedone. Il re si avvicina ai pedoni; conviene conoscere la posizione di Lucena per vincere e quella di Philidor per pattare.",
         ),
         ("endgame", "queenEndgame") => k(
             "Finali di donna",
-            "Contano la sicurezza del re e il pedone passato più avanzato. La donna centralizzata e lo scacco perpetuo decidono molte partite: prima di prendere un pedone controlla sempre gli scacchi dell'avversario.",
+            "Contano la sicurezza del re e il pedone passato più avanzato. La donna centralizzata e lo scacco perpetuo decidono molte partite: prima di prendere un pedone conviene controllare sempre gli scacchi dell'avversario.",
         ),
         ("endgame", "bishopEndgame") => k(
             "Finali di alfiere",
-            "Con alfieri dello stesso colore metti i pedoni sulle case di colore opposto al tuo alfiere e usa il re in modo attivo; con alfieri di colore contrario il finale tende alla patta. Un pedone passato lontano tiene impegnato il re avversario.",
+            "Con alfieri dello stesso colore i pedoni vanno sulle case di colore opposto al proprio alfiere e il re si usa in modo attivo; con alfieri di colore contrario il finale tende alla patta. Un pedone passato lontano tiene impegnato il re avversario.",
         ),
         ("endgame", "knightEndgame") => k(
             "Finali di cavallo",
-            "Sono simili ai finali di pedoni: re attivo e pedone passato lontano sono decisivi, perché il cavallo fatica a fermare un pedone sul lato opposto. Calcola le forchette e ricorda che il cavallo perde tempi per cambiare lato.",
+            "Sono simili ai finali di pedoni: re attivo e pedone passato lontano sono decisivi, perché il cavallo fatica a fermare un pedone sul lato opposto. Bisogna calcolare le forchette e ricordare che il cavallo perde tempi per cambiare lato.",
         ),
         ("endgame", "queenRookEndgame") => k(
             "Finali di donna e torre",
-            "Contano la sicurezza del re e la coordinazione dei pezzi pesanti: torri sulle colonne aperte o sulla settima traversa. Prima di attaccare metti al sicuro il tuo re e controlla le minacce sull'ultima traversa.",
+            "Contano la sicurezza del re e la coordinazione dei pezzi pesanti: torri sulle colonne aperte o sulla settima traversa. Prima di attaccare conviene mettere al sicuro il proprio re e controllare le minacce sull'ultima traversa.",
         ),
         ("theme", "fork") => k(
             "Forchetta",
-            "Un pezzo attacca due bersagli insieme, spesso il re o la donna e un pezzo non difeso. Cerca le case da cui un cavallo o un pedone colpisce due pezzi, e prima di muovere controlla se l'avversario ha una forchetta su di te.",
+            "Un pezzo attacca due bersagli insieme, spesso il re o la donna e un pezzo non difeso. Vanno cercate le case da cui un cavallo o un pedone colpisce due pezzi, e prima di muovere bisogna controllare se l'avversario ha una forchetta a disposizione.",
         ),
         ("theme", "pin") => k(
             "Inchiodatura",
-            "Un pezzo non può muoversi senza scoprire un pezzo più importante dietro di sé, come il re o la donna. Si sfrutta attaccando il pezzo inchiodato con altri pezzi, magari con un pedone; quando sei tu a essere inchiodato, schioda prima che arrivi l'attacco.",
+            "Un pezzo non può muoversi senza scoprire un pezzo più importante dietro di sé, come il re o la donna. Si sfrutta attaccando il pezzo inchiodato con altri pezzi, magari con un pedone; chi subisce l'inchiodatura deve liberarsene prima che arrivi l'attacco.",
         ),
         ("theme", "hangingPiece") => k(
             "Pezzo in presa",
-            "Un pezzo attaccato e non difeso, o difeso meno volte di quante è attaccato. Dopo ogni mossa dell'avversario chiediti che cosa attacca; prima della tua controlla che il pezzo che muovi e quelli che restano siano difesi.",
+            "Un pezzo attaccato e non difeso, o difeso meno volte di quante è attaccato. Dopo ogni mossa dell'avversario conviene chiedersi che cosa attacca; prima della propria, controllare che il pezzo che si muove e quelli che restano siano difesi.",
         ),
         ("theme", "discoveredAttack") => k(
             "Attacco di scoperta",
-            "Muovendo un pezzo se ne libera un altro che attacca: le minacce diventano due. È fortissimo quando il pezzo che si muove dà scacco o cattura: cerca alfieri, torri e donne allineati con il re o la donna avversari.",
+            "Muovendo un pezzo se ne libera un altro che attacca: le minacce diventano due. È fortissimo quando il pezzo che si muove dà scacco o cattura: vanno cercati alfieri, torri e donne allineati con il re o la donna avversari.",
         ),
         ("theme", "promotion") => k(
             "Promozione",
-            "Un pedone che arriva in fondo diventa donna. Spesso la si prepara deviando l'unico pezzo che controlla la casa di promozione, anche con un sacrificio; quando l'avversario ha un pedone passato avanzato, bloccalo con un pezzo davanti.",
+            "Un pedone che arriva in fondo diventa donna. Spesso la si prepara deviando l'unico pezzo che controlla la casa di promozione, anche con un sacrificio; contro un pedone passato avanzato dell'avversario serve un pezzo che lo blocchi da davanti.",
         ),
         ("theme", "mate") => k(
             "Matto",
-            "Combinazioni che danno scacco matto. Prima di ogni mossa controlla gli scacchi possibili, tuoi e dell'avversario: i matti in poche mosse nascono da un re con poche case libere e pezzi avversari vicini.",
+            "Combinazioni che danno scacco matto. Prima di ogni mossa vanno controllati gli scacchi possibili, propri e dell'avversario: i matti in poche mosse nascono da un re con poche case libere e pezzi avversari vicini.",
         ),
         ("theme", "backRankMate") => k(
             "Matto sull'ultima traversa",
-            "Il re chiuso dai suoi pedoni sull'ultima traversa viene mattato da una torre o dalla donna. Il rimedio è una casa di fuga per il re al momento giusto o un pezzo che controlla la traversa; per sfruttarlo, devia i pezzi che la difendono.",
+            "Il re chiuso dai suoi pedoni sull'ultima traversa viene mattato da una torre o dalla donna. Il rimedio è una casa di fuga per il re al momento giusto o un pezzo che controlla la traversa; per sfruttarlo si deviano i pezzi che la difendono.",
         ),
         ("theme", "materialGain") => k(
             "Guadagno di materiale",
-            "Sequenze forzate che vincono materiale: catture con scacco, minacce doppie, pezzi sovraccarichi. Allenati a contare attaccanti e difensori e a guardare prima le mosse forzanti: scacchi, catture e minacce.",
+            "Sequenze forzate che vincono materiale: catture con scacco, minacce doppie, pezzi sovraccarichi. Serve l'abitudine a contare attaccanti e difensori e a guardare prima le mosse forzanti: scacchi, catture e minacce.",
         ),
         ("aspect", "unpunished") => k(
             "Punire gli errori dell'avversario",
-            "Quando l'avversario sbaglia, la posizione cambia e spesso c'è una mossa che vince materiale o prende l'iniziativa. Dopo ogni sua mossa chiediti che cosa minaccia, che cosa ha lasciato indifeso e quali pezzi non sono più protetti: le occasioni migliori arrivano subito dopo un suo errore.",
+            "Quando l'avversario sbaglia, la posizione cambia e spesso c'è una mossa che vince materiale o prende l'iniziativa. Dopo ogni sua mossa conviene chiedersi che cosa minaccia, che cosa ha lasciato indifeso e quali pezzi non sono più protetti: le occasioni migliori arrivano subito dopo un suo errore.",
         ),
         ("aspect", "time") => k(
             "Gestione del tempo",
-            "In zeitnot si sbaglia molto di più. Gioca rapido le mosse che conosci, investi il tempo nei momenti critici (cambi, sacrifici, piani nuovi) e nelle posizioni semplici scegli una mossa sicura senza calcolare tutto.",
+            "In zeitnot si sbaglia molto di più. Conviene giocare rapide le mosse conosciute, investire il tempo nei momenti critici (cambi, sacrifici, piani nuovi) e nelle posizioni semplici scegliere una mossa sicura senza calcolare tutto.",
         ),
         ("aspect", "conversion") => k(
             "Convertire il vantaggio",
-            "Quando sei in vantaggio il primo obiettivo è togliere il controgioco: metti al sicuro il re, difendi i punti deboli, cambia i pezzi (non i pedoni) e semplifica verso un finale vinto. Non serve la mossa più bella, serve quella più sicura.",
+            "In vantaggio il primo obiettivo è togliere il controgioco: mettere al sicuro il re, difendere i punti deboli, cambiare i pezzi (non i pedoni) e semplificare verso un finale vinto. Non serve la mossa più bella, serve quella più sicura.",
         ),
         ("aspect", "defense") => k(
             "Difendere le posizioni peggiori",
-            "Nelle posizioni peggiori cerca il controgioco attivo e le complicazioni invece della passività; cambia i pezzi più attivi dell'avversario, crea problemi pratici e punta ai finali più difficili da vincere, come quelli di torre o con alfieri di colore contrario.",
+            "Nelle posizioni peggiori conviene cercare il controgioco attivo e le complicazioni invece della passività, cambiare i pezzi più attivi dell'avversario, creare problemi pratici e puntare ai finali più difficili da vincere, come quelli di torre o con alfieri di colore contrario.",
         ),
         ("aspect", "opening") | ("opening", _) => k(
             "Dopo la teoria",
-            "Nelle prime mosse dopo la teoria valgono i principi: sviluppo dei pezzi, controllo del centro, re al sicuro, niente mosse ripetute con lo stesso pezzo. Studia la teoria fino al punto in cui ne esci e capisci le idee della struttura che nasce.",
+            "Nelle prime mosse dopo la teoria valgono i principi: sviluppo dei pezzi, controllo del centro, re al sicuro, niente mosse ripetute con lo stesso pezzo. Conviene studiare la teoria fino al punto di uscita e capire le idee della struttura che nasce.",
         ),
         _ => return None,
     })
@@ -179,24 +179,26 @@ pub fn side(arg: &str) -> Option<bool> {
     }
 }
 
-/// Titolo di un gruppo della Lezione, con il lato: "Pedone isolato di donna (ce l'hai tu)".
+/// Titolo di un gruppo della Lezione, con il lato: "Pedone isolato di donna (del giocatore)".
 pub fn group_title(family: &str, arg: &str) -> String {
     let title = lookup(family, arg)
         .map_or(base(arg), |k| k.title)
         .to_string();
     match (family, side(arg)) {
-        ("imbalance", Some(true)) if base(arg) == "exchange" => format!("{title}: hai la torre"),
+        ("imbalance", Some(true)) if base(arg) == "exchange" => {
+            format!("{title}: la torre è del giocatore")
+        }
         ("imbalance", Some(false)) if base(arg) == "exchange" => {
-            format!("{title}: hai il pezzo minore")
+            format!("{title}: il pezzo minore è del giocatore")
         }
         ("imbalance", Some(true)) if base(arg) == "bishopVsKnight" => {
-            format!("{title}: hai l'alfiere")
+            format!("{title}: l'alfiere è del giocatore")
         }
         ("imbalance", Some(false)) if base(arg) == "bishopVsKnight" => {
-            format!("{title}: hai il cavallo")
+            format!("{title}: il cavallo è del giocatore")
         }
-        (_, Some(true)) => format!("{title} (ce l'hai tu)"),
-        (_, Some(false)) => format!("{title} (ce l'ha l'avversario)"),
+        (_, Some(true)) => format!("{title} (del giocatore)"),
+        (_, Some(false)) => format!("{title} (dell'avversario)"),
         _ => title,
     }
 }
@@ -299,11 +301,11 @@ mod tests {
     fn titles_with_side() {
         assert_eq!(
             group_title("structure", "iqp:own"),
-            "Pedone isolato di donna (ce l'hai tu)"
+            "Pedone isolato di donna (del giocatore)"
         );
         assert_eq!(
             group_title("imbalance", "exchange:opp"),
-            "Qualità (torre contro pezzo minore): hai il pezzo minore"
+            "Qualità (torre contro pezzo minore): il pezzo minore è del giocatore"
         );
         assert_eq!(group_title("structure", "openCenter"), "Centro aperto");
         assert_eq!(group_title("endgame", "rookEndgame"), "Finali di torre");

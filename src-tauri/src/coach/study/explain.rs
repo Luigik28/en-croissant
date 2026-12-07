@@ -8,15 +8,15 @@
 use super::report::{StudyAspect, StudyExample};
 use crate::coach::prompt::Prompt;
 
-const SYSTEM_PROMPT: &str = "Sei un allenatore di scacchi che parla in italiano al suo allievo.
-Ricevi un punto debole trovato dal programma nelle partite dell'allievo: numeri calcolati da Stockfish e dal programma, alcuni esempi e gli esercizi consigliati.
+const SYSTEM_PROMPT: &str = "Sei un allenatore di scacchi che spiega in italiano i punti deboli di un giocatore.
+Ricevi un punto debole trovato dal programma nelle partite del giocatore: numeri calcolati da Stockfish e dal programma, alcuni esempi e gli esercizi consigliati.
 
 Regole obbligatorie:
 - Usa solo i numeri, le mosse e i fatti presenti nei dati. Non inventare mosse, varianti o partite e non valutare posizioni.
 - Scrivi le mosse esattamente come compaiono nei dati (notazione algebrica, per esempio Nxd4).
 - Scrivi un solo paragrafo discorsivo di 4-6 frasi, al massimo 120 parole, senza titoli, elenchi, grassetto o simboli di formattazione.
-- Rivolgiti all'allievo con il tu, con un tono incoraggiante ma concreto.
-Struttura, nell'ordine: (1) che cosa succede nelle sue partite, con i numeri principali; (2) perché gli costa punti, citando uno degli esempi; (3) come allenarsi, usando gli esercizi consigliati dei dati.";
+- Scrivi in forma impersonale, con un tono incoraggiante ma concreto: non rivolgerti a chi legge e non dare del tu (niente «hai sbagliato», «devi», «le tue partite»). Scrivi per esempio «è una mossa sbagliata», «nelle partite analizzate», «conviene allenare».
+Struttura, nell'ordine: (1) che cosa succede nelle partite, con i numeri principali; (2) perché costa punti, citando uno degli esempi; (3) come allenarsi, usando gli esercizi consigliati dei dati.";
 
 /// Nome italiano di un tema tattico (chiavi dei puzzle di Lichess).
 pub fn theme_it(key: &str) -> &str {
@@ -66,7 +66,7 @@ pub fn title_of(family: &str, arg: Option<&str>) -> String {
         "allowed" => format!("tattiche concesse all'avversario: {}", theme_it(arg)),
         "unpunished" => "errori dell'avversario non puniti".into(),
         "time" => "errori in zeitnot (meno del 10% del tempo iniziale)".into(),
-        "conversion" => "conversione del vantaggio (errori quando sei in vantaggio)".into(),
+        "conversion" => "conversione del vantaggio (errori in posizione di vantaggio)".into(),
         "defense" => "difesa nelle posizioni peggiori".into(),
         "phase" => format!("errori nella fase di {}", phase_it(arg)),
         "endgame" => endgame_it(arg).to_string(),
@@ -78,66 +78,70 @@ pub fn title_of(family: &str, arg: Option<&str>) -> String {
 /// Esercizi consigliati, scelti dal codice secondo l'aspetto.
 pub fn training(a: &StudyAspect) -> Vec<String> {
     let arg = a.arg.as_deref().unwrap_or("");
-    let review = "Riprendi gli esempi dalla posizione prima della mossa e cerca la mossa migliore prima di guardarla.".to_string();
+    let review = "Riprendere gli esempi dalla posizione prima della mossa e cercare la mossa migliore prima di guardarla.".to_string();
     match a.family.as_str() {
         "missed" => vec![
             format!("Puzzle a tema «{}» nella sezione Puzzle dell'app.", theme_it(arg)),
-            "Prima di ogni mossa controlla scacchi, catture e minacce.".into(),
+            "Prima di ogni mossa, controllare scacchi, catture e minacce.".into(),
             review,
         ],
         "allowed" => vec![
-            "Prima di muovere chiediti quali pezzi restano senza difesa e che cosa può fare l'avversario dopo la tua mossa.".into(),
-            format!("Puzzle a tema «{}»: impari a riconoscere lo schema anche quando lo usa l'avversario.", theme_it(arg)),
+            "Prima di muovere, chiedersi quali pezzi restano senza difesa e che cosa può fare l'avversario dopo la mossa.".into(),
+            format!("Puzzle a tema «{}»: servono a riconoscere lo schema anche quando lo usa l'avversario.", theme_it(arg)),
             review,
         ],
         "unpunished" => vec![
-            "Dopo ogni mossa dell'avversario chiediti che cosa ha cambiato: che cosa minaccia e che cosa ha lasciato indifeso.".into(),
+            "Dopo ogni mossa dell'avversario, chiedersi che cosa ha cambiato: che cosa minaccia e che cosa ha lasciato indifeso.".into(),
             "Puzzle a tema «pezzo in presa» nella sezione Puzzle dell'app.".into(),
             review,
         ],
         "time" => vec![
-            "Gioca più velocemente le mosse di apertura che conosci, per tenere tempo per il mediogioco.".into(),
-            "Nelle posizioni semplici scegli una mossa sicura senza calcolare tutto.".into(),
-            "Ogni tanto gioca a una cadenza più lenta per abituarti a dividere il tempo.".into(),
+            "Giocare più velocemente le mosse di apertura conosciute, per tenere tempo per il mediogioco.".into(),
+            "Nelle posizioni semplici, scegliere una mossa sicura senza calcolare tutto.".into(),
+            "Ogni tanto giocare a una cadenza più lenta per abituarsi a dividere il tempo.".into(),
         ],
         "conversion" => vec![
-            "Quando sei in vantaggio cambia i pezzi e semplifica la posizione.".into(),
-            "Prima di ogni mossa controlla il controgioco dell'avversario: le sue minacce contano più del tuo attacco.".into(),
-            "Rigioca contro il motore le posizioni vinte degli esempi fino a vincerle.".into(),
+            "In vantaggio, cambiare i pezzi e semplificare la posizione.".into(),
+            "Prima di ogni mossa, controllare il controgioco dell'avversario: le sue minacce contano più del proprio attacco.".into(),
+            "Rigiocare contro il motore le posizioni vinte degli esempi fino a vincerle.".into(),
         ],
         "defense" => vec![
-            "Nelle posizioni peggiori cerca il controgioco attivo e le complicazioni invece di aspettare.".into(),
-            "Evita gli scambi che semplificano a favore dell'avversario.".into(),
-            "Rigioca contro il motore le posizioni degli esempi cercando di resistere.".into(),
+            "Nelle posizioni peggiori, cercare il controgioco attivo e le complicazioni invece di aspettare.".into(),
+            "Evitare gli scambi che semplificano a favore dell'avversario.".into(),
+            "Rigiocare contro il motore le posizioni degli esempi cercando di resistere.".into(),
         ],
         "phase" if arg == "opening" => vec![
-            "Ripassa le tue aperture fino al punto in cui esci dalla teoria.".into(),
-            "Nelle prime mosse segui i principi: sviluppo, centro e sicurezza del re.".into(),
+            "Ripassare le aperture del repertorio fino al punto di uscita dalla teoria.".into(),
+            "Nelle prime mosse, seguire i principi: sviluppo, centro e sicurezza del re.".into(),
             review,
         ],
         "phase" if arg == "endgame" => vec![
-            "Studia i finali di base: re attivo, pedoni passati, torri dietro ai pedoni.".into(),
-            "Rigioca contro il motore le posizioni di finale degli esempi.".into(),
+            "Studiare i finali di base: re attivo, pedoni passati, torri dietro ai pedoni.".into(),
+            "Rigiocare contro il motore le posizioni di finale degli esempi.".into(),
             review,
         ],
         "phase" => vec![
             "Puzzle misti nella sezione Puzzle dell'app, per allenare la tattica del mediogioco.".into(),
-            "Prima di ogni mossa controlla scacchi, catture e minacce.".into(),
+            "Prima di ogni mossa, controllare scacchi, catture e minacce.".into(),
             review,
         ],
         "endgame" => vec![
-            format!("Studia i principi dei {}.", endgame_it(arg)),
-            "Rigioca contro il motore le posizioni degli esempi.".into(),
+            format!("Studiare i principi dei {}.", endgame_it(arg)),
+            "Rigiocare contro il motore le posizioni degli esempi.".into(),
             review,
         ],
         "opening" => vec![
-            format!("Ripassa le linee dell'apertura {arg} e le idee del mediogioco che ne nascono."),
-            "Guarda negli esempi dove esci dalla teoria e studia le mosse principali in quel punto.".into(),
-            "Usa la modalità pratica di En Croissant per memorizzare le linee del tuo repertorio.".into(),
+            format!("Ripassare le linee dell'apertura {arg} e le idee del mediogioco che ne nascono."),
+            "Guardare negli esempi dove finisce la teoria e studiare le mosse principali in quel punto.".into(),
+            "Usare la modalità pratica di En Croissant per memorizzare le linee del repertorio.".into(),
         ],
         _ => vec![review],
     }
 }
+
+/// Versione del prompt nella firma: cambiandola si rigenerano le spiegazioni salvate
+/// (2: forma impersonale).
+const PROMPT_VERSION: u32 = 2;
 
 /// Firma dei dati: se non cambia, la spiegazione salvata vale ancora.
 pub fn signature(a: &StudyAspect, games: u32) -> String {
@@ -147,7 +151,7 @@ pub fn signature(a: &StudyAspect, games: u32) -> String {
         .map(|e| format!("{}#{}#{}", e.db, e.game_id, e.ply))
         .collect();
     format!(
-        "{games}|{}|{}|{:.0}|{}",
+        "v{PROMPT_VERSION}|{games}|{}|{}|{:.0}|{}",
         a.occasions,
         a.errors,
         a.cost,
@@ -187,7 +191,7 @@ pub(super) fn example_line(i: usize, e: &StudyExample) -> String {
     if let Some(o) = &e.opening {
         s.push_str(&format!(" ({o})"));
     }
-    s.push_str(&format!(": hai giocato {}", numbered(e.ply, &e.san)));
+    s.push_str(&format!(": mossa giocata {}", numbered(e.ply, &e.san)));
     if let Some(best) = &e.best_san {
         s.push_str(&format!(
             ", la mossa migliore era {}",
@@ -200,12 +204,12 @@ pub(super) fn example_line(i: usize, e: &StudyExample) -> String {
         phase_it(&e.phase)
     ));
     s.push_str(match e.situation.as_str() {
-        "winning" => "Eri in vantaggio.",
-        "losing" => "Eri in svantaggio.",
+        "winning" => "Il giocatore era in vantaggio.",
+        "losing" => "Il giocatore era in svantaggio.",
         _ => "La posizione era pari.",
     });
     if let Some(c) = e.clock {
-        s.push_str(&format!(" Ti restavano {:.0} secondi.", c));
+        s.push_str(&format!(" Tempo rimasto: {:.0} secondi.", c));
     }
     s
 }
@@ -218,9 +222,7 @@ pub fn build_prompt(a: &StudyAspect, games: u32) -> Prompt {
     for t in training(a) {
         u.push_str(&format!("- {t}\n"));
     }
-    u.push_str(
-        "\nCOMPITO\nSpiega al tuo allievo questo punto debole seguendo la struttura indicata.",
-    );
+    u.push_str("\nCOMPITO\nSpiega questo punto debole seguendo la struttura indicata.");
     Prompt {
         system: SYSTEM_PROMPT.to_string(),
         user: u,
@@ -231,7 +233,7 @@ pub fn build_prompt(a: &StudyAspect, games: u32) -> Prompt {
 pub(super) fn facts(a: &StudyAspect, games: u32) -> String {
     let mut u = String::new();
     u.push_str(&format!(
-        "DATI (calcolati dal programma su {games} partite dell'allievo)\n"
+        "DATI (calcolati dal programma su {games} partite del giocatore)\n"
     ));
     let pct = |n: u32, d: u32| {
         if d == 0 {
@@ -268,7 +270,7 @@ pub(super) fn facts(a: &StudyAspect, games: u32) -> String {
             ));
             if let Some(b) = a.baseline {
                 u.push_str(&format!(
-                    "- Per confronto, nelle altre mosse sbagli il {:.0}%.\n",
+                    "- Per confronto, nelle altre mosse le imprecisioni o gli errori sono il {:.0}%.\n",
                     100.0 * b
                 ));
             }
@@ -276,7 +278,7 @@ pub(super) fn facts(a: &StudyAspect, games: u32) -> String {
     }
     if let Some(t) = a.thrown_games {
         u.push_str(&format!(
-            "- Partite in cui hai raggiunto un vantaggio netto (almeno il 75% di probabilità di vittoria) senza vincere: {t} su {games} ({:.0}%).\n",
+            "- Partite in cui il giocatore ha raggiunto un vantaggio netto (almeno il 75% di probabilità di vittoria) senza vincere: {t} su {games} ({:.0}%).\n",
             pct(t, games)
         ));
     }
@@ -338,9 +340,9 @@ mod tests {
         assert!(p.user.contains("Occasioni: 12; mancate: 7 (58%)."));
         assert!(p.user.contains("in media 0,6 punti a partita"));
         assert!(p.user.contains(
-            "Partita del 12/11/2026 (Italian Game): hai giocato 12... Rd1, la mossa migliore era 12... Nc7+"
+            "Partita del 12/11/2026 (Italian Game): mossa giocata 12... Rd1, la mossa migliore era 12... Nc7+"
         ));
-        assert!(p.user.contains("Ti restavano 41 secondi."));
+        assert!(p.user.contains("Tempo rimasto: 41 secondi."));
         assert!(p.user.contains("Puzzle a tema «forchetta»"));
         // Nessuna FEN né nome di giocatore nel prompt.
         assert!(!p.user.contains("/8/"));

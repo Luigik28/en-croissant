@@ -39,7 +39,8 @@ Si pubblica solo il modello finale.
    dell'app; `report.py` confronta i modelli. Il controllo (`aitools.check`, copia di
    `src-tauri/src/coach/check.rs`) segnala mosse, case e numeri che non sono nei dati, i temi
    (inchiodatura, forchetta, matto, pedone passato, colonna aperta...) nominati senza che i dati
-   li contengano, la notazione italiana dei pezzi e le ripetizioni. Gemma 12B non nomina mai un
+   li contengano, la notazione italiana dei pezzi, la seconda persona (le risposte sono
+   impersonali: «è una mossa sbagliata», non «hai sbagliato») e le ripetizioni. Gemma 12B non nomina mai un
    tema assente dai dati; un modello piccolo sì, ed è l'errore più insidioso perché la frase
    resta credibile. Dopo una modifica del controllo, `report.py --prompts data/prompts.jsonl`
    ricalcola i problemi sulle risposte già salvate.
