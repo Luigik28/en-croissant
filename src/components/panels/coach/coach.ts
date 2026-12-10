@@ -29,7 +29,6 @@ import { getVariationLine } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import type { Engine, LocalEngine } from "@/utils/engines";
 import { getAnnotation } from "@/utils/score";
-import type { Session } from "@/utils/session";
 import { type GameHeaders, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { bookIndex, bumpArchiveVersion, lineFens, scoreCategory } from "./moveCategory";
 import {
@@ -287,16 +286,8 @@ function toLine(best: BestMoves): CoachLine {
     };
 }
 
-/** Colore del giocatore che si allena: quello il cui nome coincide con un account collegato. */
-export function userColor(headers: GameHeaders, sessions: Session[]): "white" | "black" | null {
-    const names = sessions
-        .flatMap((s) => [s.lichess?.username, s.chessCom?.username, s.player])
-        .filter((n): n is string => !!n)
-        .map((n) => n.toLowerCase());
-    if (headers.white && names.includes(headers.white.toLowerCase())) return "white";
-    if (headers.black && names.includes(headers.black.toLowerCase())) return "black";
-    return null;
-}
+// Spostata in utils/userColor.ts: la usa anche l'apertura delle partite (scacchiera girata).
+export { userColor } from "@/utils/userColor";
 
 async function gameInfo(
     headers: GameHeaders,

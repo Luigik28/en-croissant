@@ -13,7 +13,13 @@ import { useTranslation } from "react-i18next";
 import AnnotationHint from "@/components/boards/AnnotationHint";
 import { currentTabAtom } from "@/state/atoms";
 import { squareToCoordinates } from "@/utils/chessops";
-import { CATEGORY_INFO, isNewCategory, type NewCategory, useMoveCategory } from "./moveCategory";
+import {
+  CATEGORY_INFO,
+  categoryStyle,
+  isNewCategory,
+  type MoveCategory,
+  type NewCategory,
+} from "./moveCategory";
 
 const ICONS: Record<NewCategory, Icon> = {
   book: IconBookFilled,
@@ -24,19 +30,24 @@ const ICONS: Record<NewCategory, Icon> = {
 
 // Icona della categoria della mossa (fork) sulla casa d'arrivo del pezzo mosso, nello stesso
 // punto e con la stessa forma dei simboli delle annotazioni (AnnotationHint).
-// Board.tsx la mostra solo quando la mossa non ha annotazioni.
+// Board.tsx la mostra quando la mossa non ha annotazioni o ha solo la "N" (novità): in quel caso
+// si vede la "N" con il colore della categoria e, al passaggio del mouse, il nome di entrambe.
+// La categoria arriva da Board.tsx (useMoveReview), che la usa anche per la freccia.
 export default function MoveCategoryHint({
   square,
   orientation,
+  category,
+  novelty = false,
 }: {
   square: Square;
   orientation: Color;
+  category: MoveCategory | null;
+  novelty?: boolean;
 }) {
   const { t } = useTranslation();
-  const category = useMoveCategory();
   const tab = useAtomValue(currentTabAtom);
   // Contro il motore non si danno suggerimenti durante la partita.
-  if (!category || tab?.type === "play") return null;
+  if (tab?.type === "play") return null;
 
   // Stesso contenitore che Board.tsx usa intorno ad AnnotationHint; non intercetta i clic sulla
   // scacchiera, tranne sul cerchietto (per il nome della categoria al passaggio del mouse).
@@ -47,6 +58,22 @@ export default function MoveCategoryHint({
       </Box>
     </Box>
   );
+
+  if (novelty) {
+    const style = category ? categoryStyle(category) : null;
+    return wrap(
+      <AnnotationHint
+        square={square}
+        annotation="N"
+        orientation={orientation}
+        color={style?.color}
+        title={
+          style ? `${t("Annotate.Novelty")} · ${t(style.translationKey)}` : t("Annotate.Novelty")
+        }
+      />,
+    );
+  }
+  if (!category) return null;
 
   // ?!, ? e ?? ricavati dalle valutazioni: stesso simbolo delle annotazioni.
   if (!isNewCategory(category)) {

@@ -8,13 +8,19 @@ export default function AnnotationHint({
   square,
   annotation,
   orientation,
+  color: customColor,
+  title,
 }: {
   square: Square;
   annotation: Annotation;
   orientation: Color;
+  /** Fork (Coach): colore al posto di quello dell'annotazione (la "N" prende quello della categoria). */
+  color?: string;
+  /** Fork (Coach): testo al passaggio del mouse, al posto del simbolo. */
+  title?: string;
 }) {
   const { file, rank } = squareToCoordinates(square, orientation);
-  const color = ANNOTATION_INFO[annotation]?.color || "gray";
+  const color = customColor || ANNOTATION_INFO[annotation]?.color || "gray";
 
   return (
     <Box
@@ -35,6 +41,9 @@ export default function AnnotationHint({
               filter: "url(#shadow)",
               overflow: "initial",
               borderRadius: "50%",
+              // Fork (Coach): con un testo, il cerchietto riceve il mouse anche se chi lo
+              // contiene lascia passare i clic alla scacchiera.
+              ...(title ? { pointerEvents: "auto" as const } : {}),
             }}
             w="45%"
             h="45%"
@@ -43,7 +52,7 @@ export default function AnnotationHint({
             variant="filled"
           >
             <svg viewBox="0 0 100 100">
-              <title>{annotation}</title>
+              <title>{title ?? annotation}</title>
               <defs>
                 <filter id="shadow">
                   <feDropShadow dx="0" dy="1" floodOpacity="0.3" stdDeviation="0" />

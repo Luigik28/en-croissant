@@ -9,6 +9,7 @@ import type { TreeStoreState } from "@/state/store/tree";
 import { getPGN, parsePGN } from "./chess";
 import { type GameHeaders, getGameName } from "./treeReducer";
 import { unwrap } from "./unwrap";
+import { savedSessions, userColor } from "./userColor";
 
 const INVALID_FILENAME_CHARS = /[\\/:*?"<>|]+/g;
 
@@ -124,6 +125,16 @@ export async function createTab({
             if (position) {
                 tree.position = position;
             }
+        }
+        // Fork (Coach): se l'utente (un account della sezione Utente) ha il Nero, la scacchiera si
+        // apre girata, con l'utente in basso. Resta il verso indicato da chi apre la scheda o
+        // dall'intestazione Orientation del PGN.
+        if (
+            !headers?.orientation &&
+            !/\[Orientation\s/i.test(pgn) &&
+            userColor(tree.headers, savedSessions()) === "black"
+        ) {
+            tree.headers.orientation = "black";
         }
         sessionStorage.setItem(id, JSON.stringify({ version: 0, state: tree }));
     }

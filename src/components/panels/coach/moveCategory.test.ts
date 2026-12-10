@@ -1,7 +1,7 @@
 import { parseUci } from "chessops";
 import { expect, test } from "vitest";
 import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
-import { lineFens, sameSan, scoreCategory } from "./moveCategory";
+import { bestArrow, lineFens, sameSan, scoreCategory } from "./moveCategory";
 
 const cp = (value: number) => ({ value: { type: "cp" as const, value }, wdl: null });
 
@@ -65,4 +65,18 @@ test("la linea segue il percorso e poi la continuazione principale", () => {
     expect(lineFens(root, [0, 1])).toEqual([root.fen, a.fen, c.fen, d.fen]);
     // Linea principale dalla radice.
     expect(lineFens(root, [])).toEqual([root.fen, a.fen, b.fen]);
+});
+
+test("freccia della mossa migliore", () => {
+    const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    expect(bestArrow(start, "Nf3", "e4")).toEqual({ from: "g1", to: "f3" });
+    // Uguale alla mossa giocata (anche con lo scacco), non valida o assente: nessuna freccia.
+    expect(bestArrow(start, "e4", "e4")).toBeNull();
+    expect(bestArrow(start, "Nf6", "e4")).toBeNull();
+    expect(bestArrow(start, null, "e4")).toBeNull();
+    // Arrocco: la freccia va sulla casa d'arrivo del re, non sulla torre.
+    const castle = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+    expect(bestArrow(castle, "O-O", "Kf1")).toEqual({ from: "e1", to: "g1" });
+    expect(bestArrow(castle, "O-O-O", "Kf1")).toEqual({ from: "e1", to: "c1" });
+    expect(bestArrow(castle.replace(" w ", " b "), "O-O", "Kf8")).toEqual({ from: "e8", to: "g8" });
 });

@@ -6,11 +6,15 @@
 // Le ultime due arrivano dal comando Rust `coachLineInfo`.
 // Le annotazioni (! ? ecc.) hanno la precedenza: chi mostra la categoria lo fa solo se mancano.
 
+import { isNormal, kingCastlesTo, makeSquare, type SquareName } from "chessops";
+import { parseSan } from "chessops/san";
 import { atom, getDefaultStore, useAtomValue } from "jotai";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { type CoachLineInfo, commands } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { ANNOTATION_INFO, isBasicAnnotation } from "@/utils/annotation";
+import { positionFromFen } from "@/utils/chessops";
 import { getWinChance, normalizeScore } from "@/utils/score";
 import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 
@@ -29,6 +33,13 @@ export const CATEGORY_INFO: Record<NewCategory, { color: string; translationKey:
 
 export function isNewCategory(c: string): c is NewCategory {
     return c in CATEGORY_INFO;
+}
+
+/** Colore e chiave di traduzione del nome: le categorie nuove hanno i loro, ?! ? ?? quelli delle annotazioni. */
+export function categoryStyle(c: MoveCategory): { color: string; translationKey: string } {
+    if (isNewCategory(c)) return CATEGORY_INFO[c];
+    const info = ANNOTATION_INFO[c];
+    return { color: info.color ?? "gray", translationKey: `Annotate.${info.translationKey}` };
 }
 
 /** Stessa mossa in SAN, ignorando i simboli di scacco e matto. */
@@ -124,8 +135,45 @@ function useLineInfo(fens: string[], reportInProgress: boolean): CoachLineInfo |
     return state?.key === key ? state.info : undefined;
 }
 
-/** Categoria della mossa selezionata nella scheda corrente (null se non c'è niente da mostrare). */
-export function useMoveCategory(): MoveCategory | null {
+/** Freccia della mossa migliore: casa di partenza e di arrivo, come le vuole la scacchiera. */
+export type BestArrow = { from: SquareName; to: SquareName };
+
+/** Categoria della mossa selezionata e, se è una mossa sbagliata, la prima scelta di Stockfish. */
+export type MoveReview = { category: MoveCategory | null; best: BestArrow | null };
+
+const MISTAKES: readonly string[] = ["?!", "?", "??"];
+
+/**
+ * Mossa sbagliata: ?!, ? o ?? tra le annotazioni o, se non ce ne sono (come sulla scacchiera,
+ * le annotazioni hanno la precedenza), nella categoria ricavata dalle valutazioni.
+ */
+function isMistake(node: TreeNode, category: MoveCategory | null): boolean {
+    const annotation = node.annotations.find((a) => isBasicAnnotation(a));
+    return MISTAKES.includes(annotation ?? category ?? "");
+}
+
+/** Case della mossa `san` nella posizione `fen` (null se non è valida o è quella giocata). */
+export function bestArrow(
+    fen: string,
+    san: string | null | undefined,
+    played: string | null | undefined,
+): BestArrow | null {
+    if (!san || sameSan(san, played)) return null;
+    const [pos] = positionFromFen(fen);
+    if (!pos) return null;
+    const move = parseSan(pos, san);
+    if (!move || !isNormal(move)) return null;
+    let to = move.to;
+    // chessops scrive l'arrocco come re che va sulla propria torre: la freccia va sulla casa
+    // d'arrivo del re (colonna g o c).
+    if (pos.board.get(move.from)?.role === "king" && pos.board.get(move.to)?.color === pos.turn) {
+        to = kingCastlesTo(pos.turn, move.to > move.from ? "h" : "a");
+    }
+    return { from: makeSquare(move.from), to: makeSquare(to) };
+}
+
+/** Categoria della mossa selezionata e mossa migliore se è sbagliata (una sola richiesta a Rust). */
+export function useMoveReview(): MoveReview {
     const store = useContext(TreeStateContext)!;
     const root = useStore(store, (s) => s.root);
     const position = useStore(store, (s) => s.position);
@@ -133,11 +181,20 @@ export function useMoveCategory(): MoveCategory | null {
     const fens = useMemo(() => lineFens(root, position), [root, position]);
     const info = useLineInfo(fens, reportInProgress);
 
+    const none = { category: null, best: null };
     const node = getNodeAtPath(root, position);
-    if (position.length === 0 || !node.move) return null;
+    if (position.length === 0 || !node.move) return none;
     // Aspetta la risposta, così l'icona non cambia subito dopo.
-    if (!info) return null;
-    if (position.length <= info.lastBook) return "book";
+    if (!info) return none;
     const parent = getNodeAtPath(root, position.slice(0, -1));
-    return scoreCategory(parent, node, info.bestSan[position.length - 1]);
+    const bestSan = info.bestSan[position.length - 1];
+    const category =
+        position.length <= info.lastBook ? "book" : scoreCategory(parent, node, bestSan);
+    const best = isMistake(node, category) ? bestArrow(parent.fen, bestSan, node.san) : null;
+    return { category, best };
+}
+
+/** Categoria della mossa selezionata nella scheda corrente (null se non c'è niente da mostrare). */
+export function useMoveCategory(): MoveCategory | null {
+    return useMoveReview().category;
 }

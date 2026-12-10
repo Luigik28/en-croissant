@@ -59,6 +59,7 @@ import FideInfo from "../databases/FideInfo";
 import { updateCardPerformance } from "../files/opening";
 import { arrowColors } from "../panels/analysis/BestMoves";
 import MoveCategoryHint from "../panels/coach/MoveCategoryHint";
+import { CATEGORY_INFO, useMoveReview } from "../panels/coach/moveCategory";
 import AnnotationHint from "./AnnotationHint";
 import { BoardBar } from "./BoardBar";
 import Clock from "./Clock";
@@ -114,6 +115,8 @@ function Board({
   );
   const headers = useStore(store, (s) => s.headers);
   const currentNode = useStore(store, (s) => s.currentNode());
+  // Fork (Coach): categoria della mossa (icona) e, se è sbagliata, la prima scelta di Stockfish.
+  const review = useMoveReview();
 
   const arrows = useAtomValue(
     bestMovesFamily({
@@ -353,6 +356,16 @@ function Board({
   const [snapArrows] = useAtom(snapArrowsAtom);
   const showComments = useAtomValue(currentShowCommentsAtom);
   const visualAnnotation = showComments ? currentNode.annotations[0] : "";
+  // Fork (Coach): la "N" (novità) da sola non copre l'icona della categoria: la prende come colore.
+  const boardAnnotation = currentNode.annotations.find((a) => a !== "N");
+  // Fork (Coach): sulle mosse sbagliate, freccia verde con la mossa che Stockfish preferiva.
+  if (showComments && !practicing && review.best) {
+    shapes.push({
+      orig: review.best.from,
+      dest: review.best.to,
+      brush: "coachBest",
+    });
+  }
 
   const setBoardFen = useCallback(
     (fen: string) => {
@@ -435,27 +448,27 @@ function Board({
             }}
             gap="sm"
           >
-            {showComments &&
-              currentNode.annotations.length > 0 &&
-              currentNode.move &&
-              square !== undefined && (
-                <Box pl="2.5rem" w="100%" h="100%" pos="absolute">
-                  <Box pos="relative" w="100%" h="100%">
-                    <AnnotationHint
-                      orientation={orientation}
-                      square={square}
-                      annotation={currentNode.annotations[0]}
-                    />
-                  </Box>
+            {showComments && boardAnnotation && currentNode.move && square !== undefined && (
+              <Box pl="2.5rem" w="100%" h="100%" pos="absolute">
+                <Box pos="relative" w="100%" h="100%">
+                  <AnnotationHint
+                    orientation={orientation}
+                    square={square}
+                    annotation={boardAnnotation}
+                  />
                 </Box>
-              )}
-            {/* Fork (Coach): categoria della mossa (libro, migliore...) se non ha annotazioni */}
-            {showComments &&
-              currentNode.annotations.length === 0 &&
-              currentNode.move &&
-              square !== undefined && (
-                <MoveCategoryHint orientation={orientation} square={square} />
-              )}
+              </Box>
+            )}
+            {/* Fork (Coach): categoria della mossa (libro, migliore...) se non ha annotazioni;
+                con la sola "N" (novità) si vede la N con il colore della categoria */}
+            {showComments && !boardAnnotation && currentNode.move && square !== undefined && (
+              <MoveCategoryHint
+                orientation={orientation}
+                square={square}
+                category={review.category}
+                novelty={currentNode.annotations.includes("N")}
+              />
+            )}
             <Box
               h="100%"
               style={{
@@ -603,6 +616,13 @@ function Board({
                       key: "v",
                       color: "#9b59b6",
                       opacity: 0.8,
+                      lineWidth: 10,
+                    },
+                    // Fork (Coach): freccia della mossa migliore, colore di "Migliore".
+                    coachBest: {
+                      key: "cb",
+                      color: CATEGORY_INFO.best.color,
+                      opacity: 0.85,
                       lineWidth: 10,
                     },
                   } as unknown as DrawBrushes,
