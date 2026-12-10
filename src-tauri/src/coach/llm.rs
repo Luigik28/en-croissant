@@ -1,6 +1,8 @@
 //! Client minimale per un server LLM compatibile con l'API OpenAI: locale (LM Studio, Ollama)
 //! o su cloud (Google Gemini, Groq, OpenRouter, Mistral...).
 
+use std::collections::HashSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use log::warn;
@@ -9,6 +11,24 @@ use reqwest::StatusCode;
 use serde_json::{json, Value};
 
 use super::types::{CoachError, CoachSettings};
+
+/// Server e modelli che hanno rifiutato `reasoning_effort`: dopo il primo rifiuto non si invia
+/// più, così ogni spiegazione non costa due richieste (contano nei limiti dei piani gratuiti).
+fn no_reasoning_effort() -> &'static Mutex<HashSet<String>> {
+    static SET: once_cell::sync::Lazy<Mutex<HashSet<String>>> =
+        once_cell::sync::Lazy::new(Default::default);
+    &SET
+}
+
+/// Un rifiuto di `reasoning_effort`: 400 (OpenAI, Groq, Google) o 422 (Mistral) con un messaggio
+/// che parla di "reasoning" o di "thinking" (Google).
+fn rejects_reasoning_effort(status: StatusCode, text: &str) -> bool {
+    let lower = text.to_lowercase();
+    matches!(
+        status,
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+    ) && (lower.contains("reasoning") || lower.contains("thinking"))
+}
 
 fn base_url(url: &str) -> String {
     url.trim().trim_end_matches('/').to_string()
@@ -164,9 +184,12 @@ async fn chat_at(settings: &CoachSettings, system: &str, user: &str) -> Result<S
             { "role": "user", "content": user },
         ],
     });
-    // Per Gemma in LM Studio il thinking va spento ("none"): serve velocità.
+    // Ragionamento spento: "none" (Gemma in LM Studio, Nemotron su OpenRouter), serve velocità.
+    let memo_key = format!("{base}|{}", settings.model.trim());
     if let Some(effort) = &settings.reasoning_effort {
-        body["reasoning_effort"] = json!(effort);
+        if !no_reasoning_effort().lock().unwrap().contains(&memo_key) {
+            body["reasoning_effort"] = json!(effort);
+        }
     }
     let http = client(Duration::from_secs(180))?;
     let send = |body: &Value| {
@@ -178,16 +201,22 @@ async fn chat_at(settings: &CoachSettings, system: &str, user: &str) -> Result<S
         .send()
     };
     let mut resp = send(&body).await.map_err(|e| map_err(e, &base))?;
-    // Un servizio che non conosce `reasoning_effort` risponde 400: si riprova senza.
-    if resp.status() == StatusCode::BAD_REQUEST && body.get("reasoning_effort").is_some() {
+    // Un servizio che non conosce `reasoning_effort` (o il valore inviato) lo rifiuta: si riprova
+    // senza e non lo si invia più a quel modello.
+    let status = resp.status();
+    if matches!(
+        status,
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+    ) && body.get("reasoning_effort").is_some()
+    {
         let text = resp.text().await.unwrap_or_default();
-        // Il servizio può parlare di "reasoning" o di "thinking" (Google).
-        let lower = text.to_lowercase();
-        if !lower.contains("reasoning") && !lower.contains("thinking") {
+        if !rejects_reasoning_effort(status, &text) {
             return Err(CoachError::Server(
-                server_error(&text).unwrap_or_else(|| "HTTP 400".to_string()),
+                server_error(&text).unwrap_or_else(|| format!("HTTP {}", status.as_u16())),
             ));
         }
+        warn!("{memo_key}: reasoning_effort rifiutato, non si invia più");
+        no_reasoning_effort().lock().unwrap().insert(memo_key);
         if let Some(obj) = body.as_object_mut() {
             obj.remove("reasoning_effort");
         }
@@ -301,6 +330,28 @@ pub async fn list_models(
 mod tests {
     use super::*;
     use reqwest::header::HeaderValue;
+
+    #[test]
+    fn reasoning_effort_rejections_are_recognized() {
+        let groq = r#"{"error":{"message":"`reasoning_effort` must be one of low, medium, high"}}"#;
+        assert!(rejects_reasoning_effort(StatusCode::BAD_REQUEST, groq));
+        let mistral = r#"{"detail":[{"loc":["body","reasoning_effort"],"msg":"Extra inputs are not permitted"}]}"#;
+        assert!(rejects_reasoning_effort(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            mistral
+        ));
+        let google = r#"{"error":{"message":"Thinking budget 0 is not supported"}}"#;
+        assert!(rejects_reasoning_effort(StatusCode::BAD_REQUEST, google));
+        // Altri errori restano errori.
+        assert!(!rejects_reasoning_effort(
+            StatusCode::BAD_REQUEST,
+            "model not found"
+        ));
+        assert!(!rejects_reasoning_effort(
+            StatusCode::TOO_MANY_REQUESTS,
+            "reasoning"
+        ));
+    }
 
     #[test]
     fn retry_after_from_header_or_google_body() {

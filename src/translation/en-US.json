@@ -10,6 +10,8 @@
     "Ai.Local": "Local",
     "Ai.MakeDefault": "Make default",
     "Ai.Model": "Model",
+    "Ai.Reasoning": "Reasoning",
+    "Ai.ReasoningHint": "The model reasons before answering: more accurate explanations but much slower (up to 5-7 times). Only matters for models that reason.",
     "Ai.NoModel": "to choose",
     "Ai.NoModels": "No models: check address and key, then press “Check connection”.",
     "Ai.NoSelection": "Select an AI",

@@ -10,6 +10,8 @@
     "Ai.Local": "Locale",
     "Ai.MakeDefault": "Usa come predefinita",
     "Ai.Model": "Modello",
+    "Ai.Reasoning": "Ragionamento",
+    "Ai.ReasoningHint": "Il modello ragiona prima di rispondere: spiegazioni più precise ma molto più lente (anche 5-7 volte). Conta solo per i modelli che ragionano.",
     "Ai.NoModel": "da scegliere",
     "Ai.NoModels": "Nessun modello: controlla indirizzo e chiave, poi premi «Verifica connessione».",
     "Ai.NoSelection": "Seleziona un'AI",

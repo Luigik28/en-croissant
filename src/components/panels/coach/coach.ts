@@ -32,7 +32,13 @@ import { getAnnotation } from "@/utils/score";
 import type { Session } from "@/utils/session";
 import { type GameHeaders, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { bookIndex, bumpArchiveVersion, lineFens, scoreCategory } from "./moveCategory";
-import { isLocalUrl, PROVIDERS, type ProviderId, type ProviderSettings } from "./providers";
+import {
+    isLocalUrl,
+    PROVIDERS,
+    type ProviderId,
+    type ProviderSettings,
+    REASONING_MAX_TOKENS,
+} from "./providers";
 
 // ---------------------------------------------------------------------------
 // Impostazioni (salvate nel localStorage dell'app, chiavi API comprese). Motore e tempo di
@@ -47,6 +53,8 @@ export type AiEntry = {
     url: string;
     model: string;
     apiKey: string;
+    /** Ragionamento del modello prima della risposta; assente = valore del fornitore. */
+    reasoning?: boolean;
 };
 
 export type CoachConfig = {
@@ -158,17 +166,26 @@ export function setDefaultAi(config: CoachConfig, id: string): CoachConfig {
     return withAis(config, ais, id);
 }
 
+/** Ragionamento acceso per questa AI (interruttore della pagina AI o valore del fornitore). */
+export function reasoningOn(ai: AiEntry): boolean {
+    return ai.reasoning ?? PROVIDERS[ai.type].reasoningDefault ?? false;
+}
+
 /** Impostazioni per il comando Rust di un'AI. */
 export function aiSettings(ai: AiEntry): CoachSettings {
     const preset = PROVIDERS[ai.type];
+    const reasoning = reasoningOn(ai);
     return {
         url: ai.url,
         model: ai.model,
         // temperature bassa: il modello deve attenersi ai fatti forniti.
         temperature: 0.3,
-        maxTokens: preset.maxTokens,
+        // Ragionamento spento: "none" (Gemma in LM Studio, Nemotron su OpenRouter), più veloce.
+        // Acceso: il valore del fornitore e spazio ampio, perché i token del ragionamento contano
+        // nel limite e con poco spazio la risposta arriva tagliata o vuota.
+        maxTokens: reasoning ? Math.max(preset.maxTokens, REASONING_MAX_TOKENS) : preset.maxTokens,
         apiKey: ai.apiKey.trim() || null,
-        reasoningEffort: preset.reasoningEffort ?? null,
+        reasoningEffort: reasoning ? (preset.reasoningEffort ?? null) : "none",
         // I nomi dei giocatori restano sul computer: si inviano solo ai server locali. L'AI
         // integrata è allenata su prompt senza nomi: non li riceve, così i dati sono quelli
         // dell'allenamento.

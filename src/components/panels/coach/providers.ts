@@ -23,10 +23,13 @@ export type ProviderPreset = {
     keyUrl?: string;
     /** Indirizzo che verifica la chiave, se l'elenco dei modelli è pubblico (OpenRouter). */
     keyCheckPath?: string;
-    /** `reasoning_effort` da inviare: "none" spegne il thinking di Gemma in LM Studio, "low" limita
-     *  il ragionamento di Gemini. Assente = non inviato. */
+    /** `reasoning_effort` da inviare con il ragionamento acceso ("low" limita quello di Gemini).
+     *  Assente = non si invia e il modello ragiona come di default. Con il ragionamento spento
+     *  (interruttore della pagina AI) si invia sempre "none". */
     reasoningEffort?: string;
-    /** Margine per la risposta: i modelli cloud con ragionamento consumano token anche lì. */
+    /** Ragionamento acceso per default: Gemini ragiona sempre prima di rispondere. */
+    reasoningDefault?: boolean;
+    /** Margine per la risposta con il ragionamento spento (acceso: almeno `REASONING_MAX_TOKENS`). */
     maxTokens: number;
     /** Modelli da preferire, in ordine, quando il modello scelto non è disponibile. */
     preferred?: string[];
@@ -65,7 +68,6 @@ export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
         url: "http://localhost:1234/v1",
         model: "google/gemma-4-12b-qat",
         needsKey: false,
-        reasoningEffort: "none",
         maxTokens: 400,
     },
     ollama: {
@@ -87,6 +89,7 @@ export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
         // Gemini ragiona prima di rispondere e i token del ragionamento contano in max_tokens:
         // ragionamento basso (circa 1.000 token) e margine ampio, se no la risposta arriva vuota.
         reasoningEffort: "low",
+        reasoningDefault: true,
         maxTokens: 4096,
         preferred: ["flash"],
     },
@@ -130,6 +133,10 @@ export const PROVIDERS: Record<ProviderId, ProviderPreset> = {
         maxTokens: 1000,
     },
 };
+
+/** Spazio per la risposta con il ragionamento acceso: i token del ragionamento contano nel limite
+ *  (Nemotron 3 Ultra ne usa da 700 a 3.000 per spiegazione). */
+export const REASONING_MAX_TOKENS = 8192;
 
 /** Impostazioni salvate per un fornitore. */
 export type ProviderSettings = { url: string; model: string; apiKey: string };

@@ -8,6 +8,7 @@ import {
   PasswordInput,
   Select,
   Stack,
+  Switch,
   Text,
   TextInput,
 } from "@mantine/core";
@@ -16,7 +17,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
-import { type AiEntry, coachErrorMessage } from "@/components/panels/coach/coach";
+import { type AiEntry, coachErrorMessage, reasoningOn } from "@/components/panels/coach/coach";
 import {
   isLocalUrl,
   PROVIDERS,
@@ -184,6 +185,14 @@ export default function AiSettingsPanel({
               </Text>
             )}
           </Group>
+          {/* Ragionamento prima della risposta: più preciso ma molto più lento. Spento si invia
+              reasoning_effort "none"; conta solo per i modelli che ragionano. */}
+          <Switch
+            label={t("Ai.Reasoning")}
+            description={t("Ai.ReasoningHint")}
+            checked={reasoningOn(ai)}
+            onChange={(e) => update({ reasoning: e.currentTarget.checked })}
+          />
         </>
       )}
 

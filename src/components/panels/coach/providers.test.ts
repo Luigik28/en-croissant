@@ -12,7 +12,13 @@ import {
     setDefaultAi,
     updateAi,
 } from "./coach";
-import { BUILTIN_URL, isLocalUrl, pickModel, visibleModels } from "./providers";
+import {
+    BUILTIN_URL,
+    isLocalUrl,
+    pickModel,
+    REASONING_MAX_TOKENS,
+    visibleModels,
+} from "./providers";
 
 test("i nomi dei giocatori vanno solo ai server sul computer", () => {
     expect(isLocalUrl("http://localhost:1234/v1")).toBe(true);
@@ -136,6 +142,26 @@ test("l'analisi si ferma quando lo stesso errore si ripete", () => {
     g.success();
     expect(g.fail("Server")).toBe(false);
     expect(g.fail("Server")).toBe(true);
+});
+
+test("interruttore del ragionamento", () => {
+    // Spento per default (tranne Gemini): "none" e il margine del fornitore.
+    const nemo = {
+        ...newAi("custom", "Nemotron"),
+        url: "https://openrouter.ai/api/v1",
+        model: "m",
+    };
+    expect(aiSettings(nemo).reasoningEffort).toBe("none");
+    expect(aiSettings(nemo).maxTokens).toBe(1000);
+    expect(aiSettings(newAi("lmstudio", "LM Studio")).reasoningEffort).toBe("none");
+    // Acceso: nessun valore imposto (ragiona come di default) e spazio per il ragionamento.
+    const on = aiSettings({ ...nemo, reasoning: true });
+    expect(on.reasoningEffort).toBeNull();
+    expect(on.maxTokens).toBe(REASONING_MAX_TOKENS);
+    // Gemini: acceso per default con ragionamento basso; si può spegnere.
+    const gemini = { ...newAi("gemini", "Gemini"), apiKey: "k", model: "gemini-2.5-flash" };
+    expect(aiSettings(gemini).reasoningEffort).toBe("low");
+    expect(aiSettings({ ...gemini, reasoning: false }).reasoningEffort).toBe("none");
 });
 
 test("Gemini ragiona poco e ha margine per la risposta", () => {
