@@ -85,6 +85,8 @@ interface ChessboardProps {
   onMove?: (uci: string) => void;
   cgRef?: React.Ref<ChessgroundRef>;
   enablePremoves?: boolean;
+  /** Fork (Coach): «Impara dai tuoi errori», niente frecce che rivelino la soluzione. */
+  learning?: boolean;
 }
 
 function Board({
@@ -100,6 +102,7 @@ function Board({
   onMove,
   cgRef,
   enablePremoves = false,
+  learning = false,
 }: ChessboardProps) {
   const { t } = useTranslation();
 
@@ -245,7 +248,7 @@ function Board({
   }
 
   let shapes: DrawShape[] = [];
-  if (showArrows && evalOpen && arrows.size > 0 && pos) {
+  if (showArrows && evalOpen && !learning && arrows.size > 0 && pos) {
     const entries = Array.from(arrows.entries()).sort((a, b) => a[0] - b[0]);
     for (const [i, moves] of entries) {
       if (i < 4) {
@@ -299,7 +302,7 @@ function Board({
   }
 
   // Variation arrows: show all children moves when there are alternatives
-  if (showVariationArrows && !practicing && currentNode.children.length > 1) {
+  if (showVariationArrows && !practicing && !learning && currentNode.children.length > 1) {
     for (const child of currentNode.children) {
       if (child.move) {
         const m = child.move as NormalMove;
@@ -359,7 +362,7 @@ function Board({
   // Fork (Coach): la "N" (novità) da sola non copre l'icona della categoria: la prende come colore.
   const boardAnnotation = currentNode.annotations.find((a) => a !== "N");
   // Fork (Coach): sulle mosse sbagliate, freccia verde con la mossa che Stockfish preferiva.
-  if (showComments && !practicing && review.best) {
+  if (showComments && !practicing && !learning && review.best) {
     shapes.push({
       orig: review.best.from,
       dest: review.best.to,

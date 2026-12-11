@@ -2,7 +2,7 @@ import { Grid, Group, Paper, ScrollArea, Stack, Text } from "@mantine/core";
 import { IconZoomCheck } from "@tabler/icons-react";
 import cx from "clsx";
 import equal from "fast-deep-equal";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import React, { memo, useCallback, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -10,7 +10,8 @@ import { commands } from "@/bindings";
 import EvalChart from "@/components/common/EvalChart";
 import ProgressButton from "@/components/common/ProgressButton";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
-import { activeTabAtom, currentReportModalOpenAtom } from "@/state/atoms";
+import { LearnEntry } from "@/components/panels/coach/LearnCard";
+import { activeTabAtom, currentReportModalOpenAtom, currentTabSelectedAtom } from "@/state/atoms";
 import { ANNOTATION_INFO, isBasicAnnotation } from "@/utils/annotation";
 import { getGameStats, getMainLine } from "@/utils/chess";
 import classes from "./AnalysisPanel.module.css";
@@ -24,6 +25,7 @@ function ReportPanel() {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
   const [reportingMode, setReportingMode] = useAtom(currentReportModalOpenAtom);
+  const setTabSelected = useSetAtom(currentTabSelectedAtom);
 
   const inProgress = useStore(store, (s) => s.report.inProgress);
   const setInProgress = useStore(store, (s) => s.setReportInProgress);
@@ -69,6 +71,9 @@ function ReportPanel() {
           inProgress={inProgress}
           setInProgress={setInProgress}
         />
+
+        {/* Fork (Coach): «Impara dai tuoi errori», l'esercizio si svolge nella scheda Coach */}
+        <LearnEntry onStarted={() => setTabSelected("coach")} />
 
         {stats.whiteAccuracy > 0 && stats.blackAccuracy > 0 && (
           <Group grow>

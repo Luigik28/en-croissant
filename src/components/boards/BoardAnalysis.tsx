@@ -17,6 +17,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import {
+  activeTabAtom,
   allEnabledAtom,
   autoSaveAtom,
   currentAnalysisTabAtom,
@@ -40,6 +41,8 @@ import { TreeStateContext } from "../common/TreeStateContext";
 import AnalysisPanel from "../panels/analysis/AnalysisPanel";
 import AnnotationPanel from "../panels/annotation/AnnotationPanel";
 import CoachPanel from "../panels/coach/CoachPanel";
+import LearnBoard from "../panels/coach/LearnBoard";
+import { learnSessionFamily } from "../panels/coach/learn";
 import DatabasePanel from "../panels/database/DatabasePanel";
 import InfoPanel from "../panels/info/InfoPanel";
 import PracticePanel from "../panels/practice/PracticePanel";
@@ -132,6 +135,10 @@ function BoardAnalysis() {
   const [, setReportModalOpen] = useAtom(currentReportModalOpenAtom);
   const practiceTabSelected = useAtomValue(currentPracticeTabAtom);
   const isRepertoire = tabFile?.metadata.type === "repertoire";
+  // Fork (Coach): durante «Impara dai tuoi errori» la scacchiera mostra la copia della sessione.
+  const activeTab = useAtomValue(activeTabAtom) ?? "";
+  const learnSession = useAtomValue(learnSessionFamily(activeTab));
+  const learning = !!learnSession && currentTabSelected === "coach";
   const practicing = currentTabSelected === "practice" && practiceTabSelected === "train";
   const practiceState = useAtomValue(practiceStateAtom);
   const isPracticeRating = practicing && practiceState.phase === "correct";
@@ -213,12 +220,16 @@ function BoardAnalysis() {
     <>
       <EvalListener />
       <Portal target="#left" style={{ height: "100%" }}>
-        <Board
-          practicing={practicing}
-          editingMode={editingMode}
-          boardRef={boardRef}
-          selectedPiece={selectedPiece}
-        />
+        {learning && learnSession ? (
+          <LearnBoard session={learnSession} boardRef={boardRef} />
+        ) : (
+          <Board
+            practicing={practicing}
+            editingMode={editingMode}
+            boardRef={boardRef}
+            selectedPiece={selectedPiece}
+          />
+        )}
       </Portal>
       <Portal target="#topRight" style={{ height: "100%" }}>
         <Paper

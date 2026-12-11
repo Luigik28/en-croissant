@@ -278,7 +278,7 @@ function withCoachText(comment: string, text: string): string {
 // Conversioni verso i tipi del comando Rust
 // ---------------------------------------------------------------------------
 
-function toLine(best: BestMoves): CoachLine {
+export function toLine(best: BestMoves): CoachLine {
     const v: ScoreValue = best.score.value;
     return {
         uciMoves: best.uciMoves,

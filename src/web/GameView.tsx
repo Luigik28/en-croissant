@@ -28,7 +28,7 @@ import {
 import type { NormalMove } from "chessops";
 import { makeSan } from "chessops/san";
 import { useAtomValue } from "jotai";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { commands, type ScoreValue } from "@/bindings";
@@ -52,6 +52,13 @@ import {
   resetCancel,
   userColor,
 } from "@/components/panels/coach/coach";
+import { LearnCard } from "@/components/panels/coach/LearnCard";
+import LearnPanel from "@/components/panels/coach/LearnPanel";
+import {
+  createLearnSession,
+  type LearnMistake,
+  type LearnSession,
+} from "@/components/panels/coach/learn";
 import {
   bestArrow,
   categoryStyle,
@@ -154,10 +161,36 @@ function GameLayout({
 }) {
   // Mosse provate spostando i pezzi: una copia della partita che non si salva mai.
   const [explore, setExplore] = useState<TreeStore | null>(null);
+  // «Impara dai tuoi errori»: anche questa lavora su una copia della partita (nella sessione).
+  const [learn, setLearn] = useState<LearnSession | null>(null);
   const reportSettings = useAtomValue(reportSettingsAtom);
   const engine = pickEngine(shared.engines, reportSettings.engine);
 
+  function startLearn(mistakes: LearnMistake[], eng: LocalEngine) {
+    learn?.stop();
+    const session = createLearnSession(
+      store,
+      mistakes,
+      eng,
+      `web_${open.source.site}_${open.game.id}`,
+    );
+    setExplore(null);
+    setLearn(session);
+    session.start();
+  }
+
+  function exitLearn() {
+    learn?.stop();
+    setLearn(null);
+  }
+
   function handleMove(move: NormalMove) {
+    if (learn) {
+      if (learn.getState().phase !== "solve") return;
+      learn.store.getState().makeMove({ payload: move, changeHeaders: false });
+      void learn.attempted();
+      return;
+    }
     if (explore) {
       explore.getState().makeMove({ payload: move, changeHeaders: false });
       return;
@@ -186,7 +219,7 @@ function GameLayout({
   }
 
   return (
-    <TreeStateContext.Provider value={explore ?? store}>
+    <TreeStateContext.Provider value={learn?.store ?? explore ?? store}>
       <GameScreen
         store={store}
         open={open}
@@ -197,6 +230,9 @@ function GameLayout({
         exploring={!!explore}
         onMove={handleMove}
         onExitExplore={() => setExplore(null)}
+        learn={learn}
+        onStartLearn={startLearn}
+        onExitLearn={exitLearn}
       />
     </TreeStateContext.Provider>
   );
@@ -208,7 +244,7 @@ function GameLayout({
  * calcola Stockfish sul Mac: la posizione (barra) e, sulle mosse sbagliate senza la mossa migliore
  * nell'archivio, la posizione prima della mossa (freccia).
  */
-function useBoardInfo(engine: LocalEngine | undefined) {
+function useBoardInfo(engine: LocalEngine | undefined, learning: boolean) {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
   const position = useStore(store, (s) => s.position);
@@ -238,14 +274,19 @@ function useBoardInfo(engine: LocalEngine | undefined) {
     );
   }
   const mistake = MISTAKES.includes(annotation ?? category ?? "");
-  const best =
-    archive.best ??
-    (mistake && parent && parentEval ? bestArrow(parent.fen, parentEval.line[0], node.san) : null);
+  // Durante «Impara dai tuoi errori» la freccia rivelerebbe la soluzione.
+  const best = learning
+    ? null
+    : (archive.best ??
+      (mistake && parent && parentEval
+        ? bestArrow(parent.fen, parentEval.line[0], node.san)
+        : null));
 
   // Posizioni da chiedere a Stockfish: prima quella sulla scacchiera.
   const wanted: string[] = [];
-  if (!node.score && !over && !nodeEval) wanted.push(node.fen);
+  if (!learning && !node.score && !over && !nodeEval) wanted.push(node.fen);
   if (
+    !learning &&
     parent &&
     node.move &&
     !archive.best &&
@@ -289,6 +330,9 @@ function GameScreen({
   exploring,
   onMove,
   onExitExplore,
+  learn,
+  onStartLearn,
+  onExitLearn,
 }: {
   store: TreeStore;
   open: OpenGame;
@@ -299,10 +343,19 @@ function GameScreen({
   exploring: boolean;
   onMove: (move: NormalMove) => void;
   onExitExplore: () => void;
+  learn: LearnSession | null;
+  onStartLearn: (mistakes: LearnMistake[], engine: LocalEngine) => void;
+  onExitLearn: () => void;
 }) {
   const wide = useMediaQuery("(min-width: 900px)");
   // Una sola volta per scacchiera, barra e Coach.
-  const info = useBoardInfo(engine);
+  const info = useBoardInfo(engine, !!learn);
+  // Durante l'esercizio i pezzi si muovono solo quando si aspetta un tentativo.
+  const learnPhase = useSyncExternalStore(
+    learn?.subscribe ?? noSubscribe,
+    () => learn?.getState().phase ?? null,
+  );
+  const movable = !learn || learnPhase === "solve";
   const headers = useStore(store, (s) => s.headers);
   const top = orientation === "white" ? "black" : "white";
 
@@ -333,37 +386,58 @@ function GameScreen({
         <Group gap={6} wrap="nowrap" align="stretch">
           {gauge}
           <Box style={{ flex: 1, minWidth: 0 }}>
-            <WebBoard orientation={orientation} review={info.review} onMove={onMove} />
+            <WebBoard
+              orientation={orientation}
+              review={info.review}
+              onMove={onMove}
+              movable={movable}
+            />
           </Box>
         </Group>
       ) : (
         <>
           {gauge}
-          <WebBoard orientation={orientation} review={info.review} onMove={onMove} />
+          <WebBoard
+            orientation={orientation}
+            review={info.review}
+            onMove={onMove}
+            movable={movable}
+          />
         </>
       )}
       {player(orientation)}
-      <NavBar onFlip={onFlip} />
+      {/* Durante l'esercizio la scacchiera resta sulla posizione dell'errore. */}
+      {!learn && <NavBar onFlip={onFlip} />}
     </Stack>
   );
   const side = (
     <Stack gap="sm">
-      {exploring ? (
+      {learn ? (
+        <LearnPanel session={learn} onExit={onExitLearn} />
+      ) : exploring ? (
         <ExploreBox info={info} onExit={onExitExplore} />
       ) : (
-        <CoachBox
-          store={store}
-          open={open}
-          shared={shared}
-          review={info.review}
-          score={info.score}
-        />
+        <>
+          <CoachBox
+            store={store}
+            open={open}
+            shared={shared}
+            review={info.review}
+            score={info.score}
+          />
+          <LearnCard
+            store={store}
+            defaultColor={orientation}
+            engine={engine}
+            onStart={onStartLearn}
+          />
+        </>
       )}
       <Card withBorder padding="xs">
         <MoveList />
         <VariationBox />
       </Card>
-      {!exploring && <ExplainedMoves />}
+      {!exploring && !learn && <ExplainedMoves />}
     </Stack>
   );
 
@@ -381,6 +455,8 @@ function GameScreen({
     </Stack>
   );
 }
+
+const noSubscribe = () => () => {};
 
 /** Variante sotto l'elenco delle mosse, separata da una riga. */
 function VariationBox() {

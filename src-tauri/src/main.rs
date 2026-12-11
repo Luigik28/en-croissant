@@ -134,6 +134,8 @@ fn main() {
             coach::coach_list_models,
             coach::coach_line_info,
             coach::coach_cached_analysis,
+            coach::learn::coach_learn_facts,
+            coach::learn::coach_explain_attempt,
             coach::local::local_ai_status,
             coach::local::local_ai_download,
             coach::local::local_ai_cancel,

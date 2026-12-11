@@ -24,12 +24,15 @@ export default function WebBoard({
   orientation,
   review,
   onMove,
+  movable = true,
 }: {
   orientation: "white" | "black";
   /** Categoria della mossa e freccia (calcolate una volta da GameView). */
   review: MoveReview;
   /** Mossa fatta spostando un pezzo. */
   onMove: (move: NormalMove) => void;
+  /** Falso mentre «Impara dai tuoi errori» giudica un tentativo. */
+  movable?: boolean;
 }) {
   const store = useContext(TreeStateContext)!;
   const node = useStore(store, (s) => s.currentNode());
@@ -39,9 +42,13 @@ export default function WebBoard({
     node.move && isNormal(node.move)
       ? ([makeSquare(node.move.from), makeSquare(node.move.to)] as Key[])
       : undefined;
-  const shapes: DrawShape[] = review.best
-    ? [{ orig: review.best.from, dest: review.best.to, brush: "coachBest" }]
-    : [];
+  // Frecce del nodo (quelle di «Impara dai tuoi errori» o disegnate nel PGN) e mossa migliore.
+  const shapes: DrawShape[] = [
+    ...node.shapes,
+    ...(review.best
+      ? [{ orig: review.best.from, dest: review.best.to, brush: "coachBest" } as DrawShape]
+      : []),
+  ];
   const square = getMoveDestination(node);
   // Come sul desktop: la "N" (novità) da sola lascia il posto alla categoria, colorata.
   const annotation = node.annotations.find((a) => a !== "N");
@@ -55,8 +62,8 @@ export default function WebBoard({
         coordinates
         movable={{
           free: false,
-          color: pos?.turn,
-          dests: pos ? chessgroundDests(pos) : new Map(),
+          color: movable ? pos?.turn : undefined,
+          dests: pos && movable ? chessgroundDests(pos) : new Map(),
           showDests: true,
           events: {
             after(orig, dest) {

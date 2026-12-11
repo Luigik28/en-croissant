@@ -29,8 +29,8 @@ Regole obbligatorie:
 Struttura del paragrafo, nell'ordine: (1) il giudizio sulla mossa e il motivo concreto, citando la risposta dell'avversario indicata nei dati; (2) se è un errore, che cosa andava giocato invece e perché; se è una buona mossa, che cosa ottiene; (3) il piano consigliato da qui in avanti, legato ai punti di forza e alle debolezze dopo la mossa.
 Esempio di stile (posizione diversa, non copiarne il contenuto): «14. Bd3 è un errore: lascia senza difesa il cavallo in e4, e dopo 14... Qd5 il Nero lo attacca e il Bianco perde un pezzo. Era meglio 14. Nc3, che difende il cavallo e mantiene l'equilibrio. Da qui il piano del Bianco è completare lo sviluppo e arroccare, perché il re al centro è la sua debolezza principale, mentre il Nero può sfruttare la colonna d semiaperta.»";
 
-const LEVEL_BEGINNER: &str = "Livello del giocatore: principiante. Usa parole semplici e spiega in breve i termini tecnici (per esempio cosa vuol dire inchiodatura o pedone passato).";
-const LEVEL_ADVANCED: &str =
+pub(crate) const LEVEL_BEGINNER: &str = "Livello del giocatore: principiante. Usa parole semplici e spiega in breve i termini tecnici (per esempio cosa vuol dire inchiodatura o pedone passato).";
+pub(crate) const LEVEL_ADVANCED: &str =
     "Livello del giocatore: avanzato. Puoi usare il linguaggio tecnico degli scacchi senza spiegarlo.";
 
 fn annotation_label(annotation: &str) -> &'static str {

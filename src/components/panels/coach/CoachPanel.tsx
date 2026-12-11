@@ -39,6 +39,9 @@ import { getMainLine } from "@/utils/chess";
 import { formatScore } from "@/utils/score";
 import { getNodeAtPath } from "@/utils/treeReducer";
 import CoachSettings from "./CoachSettings";
+import { LearnEntry } from "./LearnCard";
+import LearnPanel from "./LearnPanel";
+import { learnSessionFamily } from "./learn";
 import { CATEGORY_INFO, isNewCategory, useMoveCategory } from "./moveCategory";
 import {
   aiList,
@@ -89,6 +92,8 @@ function CoachPanel() {
   const engines = useAtomValue(enginesAtom);
   const sessions = useAtomValue(sessionsAtom);
   const [job, setJob] = useAtom(coachJobFamily(tab));
+  // «Impara dai tuoi errori»: con una sessione aperta la scheda mostra solo l'esercizio.
+  const [learn, setLearn] = useAtom(learnSessionFamily(tab));
 
   const reportSettings = useAtomValue(reportSettingsAtom);
   const [reportOpen, setReportOpen] = useState(false);
@@ -174,6 +179,22 @@ function CoachPanel() {
         ? { color: CATEGORY_INFO[category].color, label: t(CATEGORY_INFO[category].translationKey) }
         : annotationBadge(category);
 
+  if (learn) {
+    return (
+      <ScrollArea h="100%" offsetScrollbars>
+        <Stack p="md" gap="sm">
+          <LearnPanel
+            session={learn}
+            onExit={() => {
+              learn.stop();
+              setLearn(null);
+            }}
+          />
+        </Stack>
+      </ScrollArea>
+    );
+  }
+
   return (
     <ScrollArea h="100%" offsetScrollbars>
       {/* La stessa finestra del report: l'analisi di Stockfish è una sola per report e Coach. */}
@@ -249,6 +270,9 @@ function CoachPanel() {
             </Anchor>
           </Alert>
         )}
+
+        {/* «Impara dai tuoi errori»: compare quando la partita è analizzata */}
+        {!jobRunning && <LearnEntry />}
 
         {/* Mossa selezionata */}
         {!node.san ? (

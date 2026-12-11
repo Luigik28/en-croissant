@@ -46,6 +46,25 @@ async coachLineInfo(fens: string[]) : Promise<CoachLineInfo> {
 async coachCachedAnalysis(fens: string[]) : Promise<(CoachCachedAnalysis | null)[]> {
     return await TAURI_INVOKE("coach_cached_analysis", { fens });
 },
+async coachLearnFacts(attempt: LearnAttempt) : Promise<Result<LearnFacts, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_learn_facts", { attempt }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Paragrafo dell'AI sulla mossa provata. Il prompt non contiene i nomi dei giocatori.
+ */
+async coachExplainAttempt(attempt: LearnAttempt, level: string, settings: CoachSettings) : Promise<Result<CoachExplanation, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_explain_attempt", { attempt, level, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async localAiStatus() : Promise<Result<LocalAiStatus, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("local_ai_status") };
@@ -963,6 +982,72 @@ export type GameSort = "id" | "date" | "whiteElo" | "blackElo" | "averageElo" | 
 export type GameState = { gameId: string; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
 export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: number } | { t: "Time"; c: number } | { t: "Nodes"; c: number } | { t: "Infinite" }
+/**
+ * Una mossa provata nella posizione prima di un errore della partita, già giudicata da Stockfish.
+ */
+export type LearnAttempt = { 
+/**
+ * Posizione dell'esercizio: quella prima dell'errore della partita.
+ */
+fen: string; 
+/**
+ * Mossa provata, in UCI.
+ */
+moveUci: string; 
+/**
+ * Categoria della mossa provata, con le soglie dell'app: "best", "excellent", "good",
+ * "?!", "?" o "??".
+ */
+category: string; 
+/**
+ * Linee di Stockfish nella posizione dell'esercizio (la prima è la migliore).
+ */
+bestLines: CoachLine[]; 
+/**
+ * Linea di Stockfish dopo la mossa provata (risponde l'avversario); assente se la mossa
+ * chiude la partita.
+ */
+replyLine: CoachLine | null; 
+/**
+ * Minaccia dell'avversario: la sua mossa migliore se toccasse a lui, in UCI. Il frontend la
+ * passa solo se conta davvero.
+ */
+threatUci: string | null; 
+/**
+ * Mossa giocata nella partita (l'errore), in UCI.
+ */
+gameMoveUci: string | null; 
+/**
+ * Linea di Stockfish dopo la mossa della partita.
+ */
+gameReplyLine: CoachLine | null; 
+/**
+ * Giudizio della mossa della partita: "?!", "?" o "??".
+ */
+gameAnnotation: string }
+export type LearnFacts = { 
+/**
+ * Mossa provata con il numero, per esempio "15. Nf3".
+ */
+san: string; 
+/**
+ * Frasi brevi, la più importante per prima.
+ */
+reasons: string[]; 
+/**
+ * Variante di Stockfish con i numeri: dopo la mossa provata se è sbagliata, a partire dalla
+ * mossa provata se è giusta.
+ */
+line: string; shapes: LearnShape[] }
+/**
+ * Freccia (con `dest`) o cerchio (senza) da disegnare sulla scacchiera.
+ */
+export type LearnShape = { orig: string; dest: string | null; 
+/**
+ * Pennello della scacchiera: "red" (la risposta che punisce, i pezzi in presa), "yellow"
+ * (i bersagli di doppi attacchi e inchiodature).
+ */
+brush: string }
 export type LessonGroup = { 
 /**
  * "structure:iqp:own", "imbalance:bishopPair:opp", "endgame:rookEndgame".

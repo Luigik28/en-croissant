@@ -49,6 +49,9 @@ const ALLOWED: &[&str] = &[
     "coach_cached_analysis",
     "coach_line_info",
     "coach_explain_move",
+    // Impara dai tuoi errori
+    "coach_learn_facts",
+    "coach_explain_attempt",
     // Analisi in blocco (partite nuove)
     "study_analyzed",
     "study_classify",

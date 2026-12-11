@@ -129,7 +129,7 @@ fn with_article(role: Role) -> &'static str {
 }
 
 /// "un pedone", "un alfiere", "una torre", "la donna"...
-fn with_indefinite(role: Role) -> &'static str {
+pub(crate) fn with_indefinite(role: Role) -> &'static str {
     match role {
         Role::Pawn => "un pedone",
         Role::Knight => "un cavallo",
@@ -153,7 +153,7 @@ fn with_da(role: Role) -> &'static str {
 }
 
 /// Desinenza dell'aggettivo: "attaccato" / "attaccata".
-fn ending(role: Role) -> char {
+pub(crate) fn ending(role: Role) -> char {
     match role {
         Role::Rook | Role::Queen => 'a',
         _ => 'o',
@@ -161,7 +161,7 @@ fn ending(role: Role) -> char {
 }
 
 /// "il cavallo in d4"
-fn piece_at_sq(role: Role, sq: Square) -> String {
+pub(crate) fn piece_at_sq(role: Role, sq: Square) -> String {
     format!("{} in {}", with_article(role), sq)
 }
 
@@ -439,7 +439,7 @@ pub fn pins(board: &Board, color: Color) -> Vec<Pin> {
     out
 }
 
-fn describe_pin(p: &Pin) -> String {
+pub(crate) fn describe_pin(p: &Pin) -> String {
     let kind = if p.target_role == Role::King {
         "al re"
     } else {
@@ -456,7 +456,7 @@ fn describe_pin(p: &Pin) -> String {
     )
 }
 
-fn points(n: i32) -> String {
+pub(crate) fn points(n: i32) -> String {
     if n == 1 {
         "1 punto".to_string()
     } else {
@@ -464,7 +464,7 @@ fn points(n: i32) -> String {
     }
 }
 
-fn targets_list(targets: &[(Square, Role)]) -> String {
+pub(crate) fn targets_list(targets: &[(Square, Role)]) -> String {
     targets
         .iter()
         .map(|(s, r)| piece_at_sq(*r, *s))
@@ -565,7 +565,7 @@ fn number_word(n: usize) -> String {
 }
 
 /// "il Nero cattura la donna; il Bianco cattura un alfiere e un cavallo"
-fn captures_text(pos: &Chess, line: &[Move], plies: usize) -> Option<String> {
+pub(crate) fn captures_text(pos: &Chess, line: &[Move], plies: usize) -> Option<String> {
     let first = pos.turn();
     let mut by: [Vec<Role>; 2] = [Vec::new(), Vec::new()];
     for (k, m) in line.iter().take(plies).enumerate() {
