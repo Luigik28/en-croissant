@@ -25,6 +25,7 @@ import {
   IconSearch,
   IconShield,
   IconVolume,
+  IconWorld,
 } from "@tabler/icons-react";
 import { useLoaderData } from "@tanstack/react-router";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -65,6 +66,7 @@ import {
 } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import FileInput from "../common/FileInput";
+import WebSettingsPanel from "../web/WebSettingsPanel";
 import BoardSelect from "./BoardSelect";
 import ColorControl from "./ColorControl";
 import DimensionToggle from "./DimensionToggle";
@@ -904,6 +906,10 @@ export default function Page() {
             <Tabs.Tab value="privacy" leftSection={<IconShield size="1rem" />}>
               {t("Settings.Privacy")}
             </Tabs.Tab>
+            {/* Fork: sezione web (telefono e altri computer di casa) */}
+            <Tabs.Tab value="web" leftSection={<IconWorld size="1rem" />}>
+              {t("WebSettings.Title")}
+            </Tabs.Tab>
           </Tabs.List>
           <Stack flex={1} px="md">
             <ScrollArea>
@@ -1026,6 +1032,16 @@ export default function Page() {
                     {t("Settings.Privacy.Desc")}
                   </Text>
                   {renderCategorySettings("privacy")}
+                </Tabs.Panel>
+
+                <Tabs.Panel value="web">
+                  <Text size="lg" fw={500} className={classes.title}>
+                    {t("WebSettings.Title")}
+                  </Text>
+                  <Text size="xs" c="dimmed" mt={3} mb="lg">
+                    {t("WebSettings.Desc")}
+                  </Text>
+                  <WebSettingsPanel />
                 </Tabs.Panel>
               </Card>
             </ScrollArea>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <title>En Croissant</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1A1B1E" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="En Croissant" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <style>
+      html,
+      body {
+        background-color: #1a1b1e;
+        color-scheme: dark;
+        margin: 0;
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- Fork: sezione web, servita dall'app desktop sulla rete di casa (src-tauri/src/web). -->
+    <div id="app"></div>
+    <script type="module" src="./src/web/main.tsx"></script>
+  </body>
+</html>

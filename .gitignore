@@ -11,6 +11,7 @@ aixchess.duckdb_extension
 node_modules
 coverage
 dist
+dist-web
 dist-ssr
 *.local
 .next

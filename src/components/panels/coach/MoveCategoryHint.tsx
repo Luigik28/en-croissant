@@ -38,11 +38,14 @@ export default function MoveCategoryHint({
   orientation,
   category,
   novelty = false,
+  offset = "2.5rem",
 }: {
   square: Square;
   orientation: Color;
   category: MoveCategory | null;
   novelty?: boolean;
+  /** Spazio a sinistra della scacchiera (la barra di valutazione del desktop). */
+  offset?: string;
 }) {
   const { t } = useTranslation();
   const tab = useAtomValue(currentTabAtom);
@@ -52,7 +55,7 @@ export default function MoveCategoryHint({
   // Stesso contenitore che Board.tsx usa intorno ad AnnotationHint; non intercetta i clic sulla
   // scacchiera, tranne sul cerchietto (per il nome della categoria al passaggio del mouse).
   const wrap = (content: ReactNode) => (
-    <Box pl="2.5rem" w="100%" h="100%" pos="absolute" style={{ pointerEvents: "none" }}>
+    <Box pl={offset} w="100%" h="100%" pos="absolute" style={{ pointerEvents: "none" }}>
       <Box pos="relative" w="100%" h="100%">
         {content}
       </Box>

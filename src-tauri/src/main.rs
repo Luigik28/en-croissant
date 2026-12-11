@@ -19,6 +19,8 @@ mod pgn;
 mod progress;
 mod puzzle;
 mod sound;
+// Fork: sezione web (telefono e PC sulla rete di casa).
+mod web;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -155,6 +157,11 @@ fn main() {
             coach::study::study_check_move,
             coach::study::study_verify,
             coach::study::study_verify_explain,
+            web::web_start,
+            web::web_stop,
+            web::web_status,
+            web::web_set_shared,
+            web::accounts::web_update_account,
             get_best_moves,
             analyze_game,
             cancel_analysis,

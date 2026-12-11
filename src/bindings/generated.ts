@@ -258,6 +258,41 @@ async studyVerifyExplain(verify: StudyVerify, settings: CoachSettings) : Promise
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Accende il server (o lo riaccende con porta e password nuove).
+ */
+async webStart(port: number, password: string) : Promise<Result<WebStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("web_start", { port, password }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async webStop() : Promise<WebStatus> {
+    return await TAURI_INVOKE("web_stop");
+},
+async webStatus() : Promise<WebStatus> {
+    return await TAURI_INVOKE("web_status");
+},
+/**
+ * Impostazioni del desktop da passare alla pagina web (JSON scelto dal frontend desktop).
+ */
+async webSetShared(state: string) : Promise<void> {
+    await TAURI_INVOKE("web_set_shared", { state });
+},
+/**
+ * Aggiorna il database `<username>_<site>.duckdb` nella cartella dei database con le partite
+ * nuove. L'avanzamento si legge con `get_progress("web_update_<site>_<username>")`.
+ */
+async webUpdateAccount(site: string, username: string, token: string | null, dbDir: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("web_update_account", { site, username, token, dbDir }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBestMoves(id: string, engine: string, tab: string, goMode: GoMode, options: EngineOptions) : Promise<Result<[number, BestMoves[]] | null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options }) };
@@ -1358,6 +1393,15 @@ export type VerifyPeriod = {
  * Data della prima e dell'ultima partita ("YYYY.MM.DD").
  */
 from: string | null; to: string | null; overview: StudyOverview }
+export type WebStatus = { running: boolean; port: number | null; 
+/**
+ * Indirizzi da aprire dal telefono o dal PC: nome del Mac (`.local`) e indirizzo IP.
+ */
+urls: string[]; 
+/**
+ * Codice QR (SVG) del primo indirizzo.
+ */
+qrSvg: string | null }
 
 /** tauri-specta globals **/
 

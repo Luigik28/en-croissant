@@ -53,6 +53,7 @@ import "mantine-datatable/styles.css";
 import "@/styles/global.css";
 
 import { commands } from "./bindings";
+import WebServerSync from "./components/web/WebServerSync";
 import { handleDeepLink, openCommandLineFile } from "./utils/launch";
 
 const colorSchemeManager = localStorageColorSchemeManager({
@@ -330,6 +331,8 @@ export default function App() {
       >
         <ContextMenuProvider>
           <Notifications pauseResetOnHover="notification" />
+          {/* Fork: server della sezione web */}
+          <WebServerSync />
           <RouterProvider router={router} />
         </ContextMenuProvider>
       </MantineProvider>

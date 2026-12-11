@@ -309,23 +309,26 @@ async function gameInfo(
 
 /** Messaggio leggibile per un errore del Coach; `t` è la funzione di traduzione. */
 export function coachErrorMessage(e: CoachError, t: TFunction): string {
+    // Il testo finisce in React, che lo protegge già: senza questo gli indirizzi apparivano
+    // come "http:&#x2F;&#x2F;localhost".
+    const raw = { interpolation: { escapeValue: false } };
     switch (e.kind) {
         case "Unreachable":
             return isLocalUrl(e.detail)
-                ? t("Coach.Error.Unreachable", { url: e.detail })
-                : t("Coach.Error.UnreachableCloud", { url: e.detail });
+                ? t("Coach.Error.Unreachable", { url: e.detail, ...raw })
+                : t("Coach.Error.UnreachableCloud", { url: e.detail, ...raw });
         case "Timeout":
             return t("Coach.Error.Timeout");
         case "Server":
-            return t("Coach.Error.Server", { detail: e.detail });
+            return t("Coach.Error.Server", { detail: e.detail, ...raw });
         case "BadResponse":
-            return t("Coach.Error.BadResponse", { detail: e.detail });
+            return t("Coach.Error.BadResponse", { detail: e.detail, ...raw });
         case "InvalidInput":
-            return t("Coach.Error.InvalidInput", { detail: e.detail });
+            return t("Coach.Error.InvalidInput", { detail: e.detail, ...raw });
         case "NotInstalled":
             return e.detail ? t("Ai.Builtin.Unsupported") : t("Coach.Error.NotInstalled");
         case "Unauthorized":
-            return t("Coach.Error.Unauthorized", { detail: e.detail });
+            return t("Coach.Error.Unauthorized", { detail: e.detail, ...raw });
         case "RateLimited":
             return e.detail
                 ? t("Coach.Error.RateLimited", { seconds: e.detail })
