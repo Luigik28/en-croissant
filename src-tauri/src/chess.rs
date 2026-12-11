@@ -484,6 +484,15 @@ pub async fn cancel_analysis(id: String, state: tauri::State<'_, AppState>) -> R
     Ok(())
 }
 
+/// Fork: toglie la richiesta di annullamento solo se è ancora quella di questa analisi. Un report
+/// riavviato subito dopo l'annullamento ha lo stesso id e la sua richiesta non va cancellata,
+/// altrimenti non si potrebbe più annullare.
+fn remove_cancel_flag(state: &AppState, id: &str, flag: &Arc<AtomicBool>) {
+    state
+        .analysis_cancel_flags
+        .remove_if(id, |_, f| Arc::ptr_eq(f, flag));
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn analyze_game(
@@ -539,11 +548,13 @@ pub async fn analyze_game(
     }
 
     let mut novelty_found = false;
+    // Fork: l'annullamento si controlla anche mentre Stockfish analizza una posizione.
+    let mut cancel_check = tokio::time::interval(std::time::Duration::from_millis(200));
 
     for (i, (_, moves, _)) in fens.iter().enumerate() {
         if cancel_flag.load(Ordering::SeqCst) {
             proc.kill().await?;
-            state.analysis_cancel_flags.remove(&id);
+            remove_cancel_flag(&state, &id, &cancel_flag);
             return Err(Error::AnalysisCancelled);
         }
 
@@ -579,7 +590,21 @@ pub async fn analyze_game(
         proc.go(&go_mode).await?;
 
         let mut current_analysis = MoveAnalysis::default();
-        while let Ok(Some(line)) = reader.next_line().await {
+        loop {
+            // Fork: ogni 200 ms guarda se il report è stato annullato e in quel caso ferma subito
+            // Stockfish (`next_line` si può interrompere senza perdere righe).
+            let line = tokio::select! {
+                line = reader.next_line() => line,
+                _ = cancel_check.tick() => {
+                    if cancel_flag.load(Ordering::SeqCst) {
+                        proc.kill().await?;
+                        remove_cancel_flag(&state, &id, &cancel_flag);
+                        return Err(Error::AnalysisCancelled);
+                    }
+                    continue;
+                }
+            };
+            let Ok(Some(line)) = line else { break };
             match parse_one(&line) {
                 UciMessage::Info(attrs) => {
                     if let Ok(best_moves) =
@@ -649,7 +674,7 @@ pub async fn analyze_game(
             .map(|(f, a)| (f.0.to_string(), &a.best, a.is_sacrifice)),
     );
     update_progress(&state.progress_state, &app, id.clone(), 100.0, true)?;
-    state.analysis_cancel_flags.remove(&id);
+    remove_cancel_flag(&state, &id, &cancel_flag);
     Ok(analysis)
 }
 
